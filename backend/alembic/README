@@ -1,0 +1,5 @@
+Alembic migrations for Campus Service Hub.
+
+  alembic revision --autogenerate -m "describe change"
+  alembic upgrade head
+  alembic downgrade -1
