@@ -1,0 +1,222 @@
+# ─────────────────────────────────────────────────────────────────────────────
+#  Continuous integration
+#
+#  Four independent jobs so a failure says *what* broke rather than just "CI
+#  failed": tests, migrations, the frontend build, and a security sweep.
+# ─────────────────────────────────────────────────────────────────────────────
+name: CI
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+
+# A new push supersedes an in-flight run on the same branch; there is no value
+# in testing a commit that has already been replaced.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ── Backend test suite ────────────────────────────────────────────────────
+  backend-tests:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Lint backend
+        # Keep this gate focused on defects rather than forcing unrelated
+        # import cleanup into dependency/tooling work.
+        run: ruff check app tests --select E9,F63,F7,F82
+
+      - name: Run tests with coverage
+        env:
+          DEBUG: "True"
+          SECRET_KEY: ci-secret-key-not-used-outside-continuous-integration
+          EMAIL_ENABLED: "False"
+        run: |
+          PYTHONPATH=. pytest \
+            --cov=app --cov-report=term-missing --cov-report=xml \
+            --junitxml=junit.xml
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/coverage.xml
+          if-no-files-found: ignore
+
+  # ── Migrations must apply to a real MySQL ─────────────────────────────────
+  # The suite runs on SQLite for speed, so nothing else would catch a migration
+  # that uses syntax MySQL rejects. This job is the guard for that.
+  migrations:
+    name: Alembic against MySQL
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-password
+          MYSQL_DATABASE: campus_hub_db
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -u root -pci-root-password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - run: pip install -r requirements.txt
+
+      - name: Apply every migration
+        env:
+          DEBUG: "True"
+          SECRET_KEY: ci-secret-key-not-used-outside-continuous-integration
+          DB_HOST: 127.0.0.1
+          DB_PORT: "3306"
+          DB_USER: root
+          DB_PASSWORD: ci-root-password
+          DB_NAME: campus_hub_db
+        run: alembic upgrade head
+
+      - name: Verify the migrations match the models
+        # An empty autogenerate diff proves the schema Alembic produces is the
+        # schema the ORM expects. A drift here is silent until production.
+        env:
+          DEBUG: "True"
+          SECRET_KEY: ci-secret-key-not-used-outside-continuous-integration
+          DB_HOST: 127.0.0.1
+          DB_PORT: "3306"
+          DB_USER: root
+          DB_PASSWORD: ci-root-password
+          DB_NAME: campus_hub_db
+        run: |
+          alembic revision --autogenerate -m "ci-drift-check" --rev-id ci_drift
+          if grep -qE "op\.(create_table|add_column|drop_column|alter_column)" \
+               alembic/versions/ci_drift_*.py; then
+            echo "::error::Models and migrations have drifted apart:"
+            cat alembic/versions/ci_drift_*.py
+            exit 1
+          fi
+          rm -f alembic/versions/ci_drift_*.py
+
+      - name: Seed and verify the demo dataset
+        env:
+          DEBUG: "True"
+          SECRET_KEY: ci-secret-key-not-used-outside-continuous-integration
+          DB_HOST: 127.0.0.1
+          DB_PORT: "3306"
+          DB_USER: root
+          DB_PASSWORD: ci-root-password
+          DB_NAME: campus_hub_db
+        # The seeder asserts its own counts (864 attendance, 108 results) and
+        # exits non-zero if they drift, so running it is the assertion.
+        run: python scripts/seed_db.py --reset
+
+  # ── Frontend ──────────────────────────────────────────────────────────────
+  frontend-build:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Run component tests
+        # Vitest + React Testing Library, in jsdom. These assert what a user
+        # sees and can click — the QR scanner rejecting a reused ticket, the
+        # role guard blocking the wrong role — not internal component state.
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Report bundle sizes
+        # Surfaced in the log so a dependency that quietly doubles the bundle is
+        # visible in the PR rather than discovered by a user on a slow network.
+        run: |
+          echo "### Bundle sizes" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          du -h dist/assets/*.js dist/assets/*.css | sort -rh | head -15 \
+            >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+  # ── Security sweep ────────────────────────────────────────────────────────
+  security:
+    name: Security checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install scanners
+        run: pip install pip-audit bandit
+
+      - name: Audit dependencies for known vulnerabilities
+        working-directory: backend
+        # Advisory rather than blocking: a transitive CVE with no fix available
+        # should be visible without halting every unrelated merge.
+        continue-on-error: true
+        run: pip-audit -r requirements.txt
+
+      - name: Static analysis
+        working-directory: backend
+        # -ll reports medium and high only; the low-severity band is mostly
+        # assert statements in tests.
+        run: bandit -r app -ll --exclude app/__pycache__
+
+      - name: Fail if a real secret was committed
+        run: |
+          # The placeholders in .example files are meant to be there. Anything
+          # that looks like an actual key outside them is a hard failure.
+          if grep -rIn --include="*.py" --include="*.yml" --include="*.env" \
+               -E "(SECRET_KEY|PASSWORD)\s*[:=]\s*['\"][A-Za-z0-9/+_-]{24,}" . \
+               | grep -v -E "\.example|CHANGE_ME|ci-secret|test-secret|not-used"; then
+            echo "::error::A credential appears to be committed."
+            exit 1
+          fi
+          echo "No committed credentials found."
