@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+myvenv/
+env/
+ENV/
+.env
+
+# Node
+node_modules/
+dist/
+
+# Uploads and generated artefacts
+backend/uploads/images/*
+backend/uploads/documents/*
+backend/uploads/qr/*
+backend/uploads/reports/*
+!backend/uploads/**/.gitkeep
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Test artefacts
+.pytest_cache/
+.coverage
+coverage.xml
+junit.xml
+htmlcov/
+
+# Launcher output
+logs/
