@@ -98,3 +98,8 @@ class ComplaintCategory(str, enum.Enum):
     OTHER = "Other"
 
 
+class ItemType(str, enum.Enum):
+    LOST = "Lost"
+    FOUND = "Found"
+
+
