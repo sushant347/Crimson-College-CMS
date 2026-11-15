@@ -357,3 +357,32 @@ class Subject(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  4. CLASS_SCHEDULE
 # ═════════════════════════════════════════════════════════════════════════════
+class ClassSchedule(Base):
+    """A recurring weekly timetable slot for a subject."""
+
+    __tablename__ = "class_schedules"
+    __table_args__ = (
+        UniqueConstraint("subject_id", "day_of_week", "time_slot", name="uq_schedule_slot"),
+        Index("ix_schedule_day_slot", "day_of_week", "time_slot"),
+        {"comment": "Weekly timetable entries"},
+    )
+
+    schedule_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    subject_id: Mapped[int] = mapped_column(
+        ForeignKey("subjects.subject_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    day_of_week: Mapped[DayOfWeek] = mapped_column(
+        SAEnum(DayOfWeek, native_enum=False, length=12), index=True, nullable=False
+    )
+    time_slot: Mapped[str] = mapped_column(String(40), index=True, nullable=False)
+    room: Mapped[str] = mapped_column(String(40), nullable=False)
+
+    subject: Mapped["Subject"] = relationship("Subject", back_populates="schedules")
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<ClassSchedule {self.day_of_week} {self.time_slot} room={self.room!r}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  5. ATTENDANCE
+# ═════════════════════════════════════════════════════════════════════════════
