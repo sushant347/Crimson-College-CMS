@@ -77,3 +77,8 @@ class UserRole(str, enum.Enum):
     ADMIN = "Admin"
 
 
+class AttendanceStatus(str, enum.Enum):
+    PRESENT = "Present"
+    ABSENT = "Absent"
+
+
