@@ -82,3 +82,9 @@ class AttendanceStatus(str, enum.Enum):
     ABSENT = "Absent"
 
 
+class ComplaintStatus(str, enum.Enum):
+    PENDING = "Pending"
+    IN_PROGRESS = "In Progress"
+    RESOLVED = "Resolved"
+
+
