@@ -252,3 +252,57 @@ class User(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  2. STUDENT_PROFILE
 # ═════════════════════════════════════════════════════════════════════════════
+class StudentProfile(Base):
+    """Academic identity of a student — one-to-one with a User of role Student."""
+
+    __tablename__ = "student_profiles"
+    __table_args__ = (
+        Index("ix_student_dept_sem", "department", "semester"),
+        {"comment": "Academic profile attached to a Student user"},
+    )
+
+    student_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"),
+        unique=True,
+        index=True,
+        nullable=False,
+    )
+    roll_no: Mapped[str] = mapped_column(String(30), unique=True, index=True, nullable=False)
+    full_name: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    semester: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    department: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    batch_year: Mapped[Optional[int]] = mapped_column(Integer, index=True, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    # ── Relationships ────────────────────────────────────────────────────────
+    user: Mapped["User"] = relationship("User", back_populates="student_profile")
+    attendance_records: Mapped[List["Attendance"]] = relationship(
+        "Attendance",
+        back_populates="student",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    results: Mapped[List["Result"]] = relationship(
+        "Result", back_populates="student", cascade="all, delete-orphan", passive_deletes=True
+    )
+    complaints: Mapped[List["Complaint"]] = relationship(
+        "Complaint", back_populates="student", cascade="all, delete-orphan", passive_deletes=True
+    )
+    event_registrations: Mapped[List["EventRegistration"]] = relationship(
+        "EventRegistration",
+        back_populates="student",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<StudentProfile id={self.student_id} roll={self.roll_no!r}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  3. SUBJECT
+# ═════════════════════════════════════════════════════════════════════════════
