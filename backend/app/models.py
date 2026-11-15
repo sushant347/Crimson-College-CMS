@@ -88,3 +88,13 @@ class ComplaintStatus(str, enum.Enum):
     RESOLVED = "Resolved"
 
 
+class ComplaintCategory(str, enum.Enum):
+    ACADEMIC = "Academic"
+    INFRASTRUCTURE = "Infrastructure"
+    HOSTEL = "Hostel"
+    CANTEEN = "Canteen"
+    LIBRARY = "Library"
+    ADMINISTRATION = "Administration"
+    OTHER = "Other"
+
+
