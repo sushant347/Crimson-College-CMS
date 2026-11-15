@@ -386,3 +386,50 @@ class ClassSchedule(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  5. ATTENDANCE
 # ═════════════════════════════════════════════════════════════════════════════
+class Attendance(Base):
+    """One attendance mark for one student, in one subject, on one date."""
+
+    __tablename__ = "attendance"
+    __table_args__ = (
+        # A student can only be marked once per subject per day.
+        UniqueConstraint("student_id", "subject_id", "date", name="uq_attendance_unique_mark"),
+        # Covering indexes for the dashboard's aggregation queries.
+        Index("ix_attendance_subject_date", "subject_id", "date"),
+        Index("ix_attendance_student_subject", "student_id", "subject_id"),
+        Index("ix_attendance_status_date", "status", "date"),
+        {"comment": "Per-class attendance marks"},
+    )
+
+    attendance_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("student_profiles.student_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    subject_id: Mapped[int] = mapped_column(
+        ForeignKey("subjects.subject_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    date: Mapped[date_type] = mapped_column(Date, index=True, nullable=False)
+    status: Mapped[AttendanceStatus] = mapped_column(
+        SAEnum(AttendanceStatus, native_enum=False, length=10),
+        default=AttendanceStatus.PRESENT,
+        index=True,
+        nullable=False,
+    )
+    marked_by: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    student: Mapped["StudentProfile"] = relationship(
+        "StudentProfile", back_populates="attendance_records"
+    )
+    subject: Mapped["Subject"] = relationship("Subject", back_populates="attendance_records")
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<Attendance student={self.student_id} date={self.date} {self.status}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  6. RESULT
+# ═════════════════════════════════════════════════════════════════════════════
