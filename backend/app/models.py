@@ -306,3 +306,54 @@ class StudentProfile(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  3. SUBJECT
 # ═════════════════════════════════════════════════════════════════════════════
+class Subject(Base):
+    """A taught course, owned by a Teacher user."""
+
+    __tablename__ = "subjects"
+    __table_args__ = (
+        Index("ix_subject_sem_dept", "semester", "department"),
+        {"comment": "Courses offered, each assigned to a teacher"},
+    )
+
+    subject_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    code: Mapped[str] = mapped_column(String(30), unique=True, index=True, nullable=False)
+    semester: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
+    department: Mapped[Optional[str]] = mapped_column(String(80), index=True, nullable=True)
+    credit_hours: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Teacher may be unassigned or removed — keep the subject, null the link.
+    teacher_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    # ── Relationships ────────────────────────────────────────────────────────
+    teacher: Mapped[Optional["User"]] = relationship("User", back_populates="subjects_taught")
+    schedules: Mapped[List["ClassSchedule"]] = relationship(
+        "ClassSchedule",
+        back_populates="subject",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    attendance_records: Mapped[List["Attendance"]] = relationship(
+        "Attendance",
+        back_populates="subject",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    results: Mapped[List["Result"]] = relationship(
+        "Result", back_populates="subject", cascade="all, delete-orphan", passive_deletes=True
+    )
+    assignments: Mapped[List["Assignment"]] = relationship(
+        "Assignment", back_populates="subject", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<Subject id={self.subject_id} code={self.code!r}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  4. CLASS_SCHEDULE
+# ═════════════════════════════════════════════════════════════════════════════
