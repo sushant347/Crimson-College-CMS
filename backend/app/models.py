@@ -139,3 +139,116 @@ ROLE_LEVEL: dict[UserRole, int] = {
 # ═════════════════════════════════════════════════════════════════════════════
 #  1. USER
 # ═════════════════════════════════════════════════════════════════════════════
+class User(Base):
+    """Authentication principal. Every actor in the system is a User."""
+
+    __tablename__ = "users"
+    __table_args__ = (
+        Index("ix_users_role_active", "role", "is_active"),
+        {"comment": "Authentication and role assignment for all system actors"},
+    )
+
+    user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    # The person behind the account. A student's name also lives on their
+    # StudentProfile — that is the academic record, and it is what transcripts
+    # and mark sheets read from. This column is the *account* name, and it is
+    # the only name staff have: a Subject points at a User, so without it a
+    # timetable can only identify a lecturer by their email address.
+    full_name: Mapped[Optional[str]] = mapped_column(String(120), index=True, nullable=True)
+    role: Mapped[UserRole] = mapped_column(
+        SAEnum(UserRole, native_enum=False, length=20),
+        default=UserRole.STUDENT,
+        index=True,
+        nullable=False,
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True, nullable=False)
+    # Department a staff member oversees. NULL for students (their department
+    # lives on StudentProfile) and for Admins, who are not department-scoped.
+    department: Mapped[Optional[str]] = mapped_column(String(80), index=True, nullable=True)
+
+    # Bumped whenever every existing session for this account must stop working:
+    # a password change, a password reset, or an explicit "sign out everywhere".
+    #
+    # A JWT cannot be un-issued — that is the trade-off for statelessness. So
+    # every token carries the version it was minted under, and a mismatch is
+    # rejected. This turns a 7-day stolen refresh token from "valid until it
+    # expires" into "valid until the owner changes their password", which is the
+    # one action a victim actually takes.
+    token_version: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+    updated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(),
+        onupdate=_clock_now, nullable=True
+    )
+
+    # ── Relationships ────────────────────────────────────────────────────────
+    student_profile: Mapped[Optional["StudentProfile"]] = relationship(
+        "StudentProfile",
+        back_populates="user",
+        uselist=False,
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    subjects_taught: Mapped[List["Subject"]] = relationship(
+        "Subject", back_populates="teacher", passive_deletes=True
+    )
+    assigned_complaints: Mapped[List["Complaint"]] = relationship(
+        "Complaint", back_populates="assignee", passive_deletes=True
+    )
+    events_created: Mapped[List["Event"]] = relationship(
+        "Event", back_populates="creator", passive_deletes=True
+    )
+    lost_found_reports: Mapped[List["LostFoundItem"]] = relationship(
+        "LostFoundItem",
+        back_populates="reporter",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    notices_posted: Mapped[List["Notice"]] = relationship(
+        "Notice", back_populates="author", passive_deletes=True
+    )
+    audit_logs: Mapped[List["AuditLog"]] = relationship(
+        "AuditLog", back_populates="user", passive_deletes=True
+    )
+    reset_tokens: Mapped[List["PasswordResetToken"]] = relationship(
+        "PasswordResetToken",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    # ── Convenience helpers ──────────────────────────────────────────────────
+    @property
+    def role_level(self) -> int:
+        """Numeric privilege level, used by the hierarchical RBAC check."""
+        return ROLE_LEVEL[self.role]
+
+    @property
+    def display_name(self) -> str:
+        """
+        What a screen should call this account.
+
+        Falls back to the email's local part rather than to the whole address,
+        so an account created before names existed still reads as a person in a
+        timetable instead of leaving a blank cell.
+        """
+        if self.full_name:
+            return self.full_name
+        if self.student_profile is not None:
+            return self.student_profile.full_name
+        return self.email.split("@", 1)[0].replace(".", " ").title()
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<User id={self.user_id} email={self.email!r} role={self.role.value}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  2. STUDENT_PROFILE
+# ═════════════════════════════════════════════════════════════════════════════
