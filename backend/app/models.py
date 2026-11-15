@@ -120,3 +120,22 @@ class DayOfWeek(str, enum.Enum):
     SATURDAY = "Saturday"
 
 
+class ExamType(str, enum.Enum):
+    INTERNAL_1 = "Internal 1"
+    INTERNAL_2 = "Internal 2"
+    PRACTICAL = "Practical"
+    SEMESTER = "Semester"
+
+
+# Numeric privilege level per role — higher inherits the rights of lower.
+ROLE_LEVEL: dict[UserRole, int] = {
+    UserRole.STUDENT: 1,
+    UserRole.TEACHER: 2,
+    UserRole.FACULTY: 3,
+    UserRole.ADMIN: 4,
+}
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  1. USER
+# ═════════════════════════════════════════════════════════════════════════════
