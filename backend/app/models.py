@@ -103,3 +103,10 @@ class ItemType(str, enum.Enum):
     FOUND = "Found"
 
 
+class ItemStatus(str, enum.Enum):
+    OPEN = "Open"
+    CLAIMED = "Claimed"
+    RETURNED = "Returned"
+    CLOSED = "Closed"
+
+
