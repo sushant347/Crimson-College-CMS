@@ -791,3 +791,42 @@ class PasswordResetToken(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  14. LOGIN_ATTEMPT  (brute-force protection)
 # ═════════════════════════════════════════════════════════════════════════════
+class LoginAttempt(Base):
+    """
+    One record per authentication attempt, successful or not.
+
+    Kept in its own table rather than folded into ``audit_logs`` for two
+    reasons. It is written on the hot path of every login, so it must stay
+    narrow and cheaply indexed; and it is keyed by **email**, not ``user_id``,
+    because the attempts worth counting are precisely the ones that did not
+    match a real account.
+
+    Rows are disposable — a retention job can delete anything older than the
+    lockout window without losing anything of value.
+    """
+
+    __tablename__ = "login_attempts"
+    __table_args__ = (
+        # The exact lookup the throttle performs on every login.
+        Index("ix_login_attempt_email_time", "email", "attempted_at"),
+        # Detects one address spraying many accounts.
+        Index("ix_login_attempt_ip_time", "ip_address", "attempted_at"),
+        {"comment": "Authentication attempts, used to throttle brute force"},
+    )
+
+    attempt_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
+    ip_address: Mapped[Optional[str]] = mapped_column(String(45), index=True, nullable=True)
+    successful: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    user_agent: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    attempted_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<LoginAttempt {self.email!r} ok={self.successful}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  13. AUDIT_LOG
+# ═════════════════════════════════════════════════════════════════════════════
