@@ -433,3 +433,54 @@ class Attendance(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  6. RESULT
 # ═════════════════════════════════════════════════════════════════════════════
+class Result(Base):
+    """Marks obtained by a student in a subject for a given exam type."""
+
+    __tablename__ = "results"
+    __table_args__ = (
+        UniqueConstraint("student_id", "subject_id", "exam_type", name="uq_result_unique_entry"),
+        Index("ix_result_subject_exam", "subject_id", "exam_type"),
+        Index("ix_result_student_exam", "student_id", "exam_type"),
+        Index("ix_result_published", "is_published", "created_at"),
+        {"comment": "Internal and semester examination marks"},
+    )
+
+    result_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("student_profiles.student_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    subject_id: Mapped[int] = mapped_column(
+        ForeignKey("subjects.subject_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    exam_type: Mapped[ExamType] = mapped_column(
+        SAEnum(ExamType, native_enum=False, length=20), index=True, nullable=False
+    )
+    marks: Mapped[float] = mapped_column(Float, nullable=False)
+    max_marks: Mapped[float] = mapped_column(Float, default=100.0, nullable=False)
+    # Marks stay invisible to students until a Faculty member publishes them.
+    is_published: Mapped[bool] = mapped_column(
+        Boolean, default=False, index=True, nullable=False
+    )
+    published_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    published_by: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    student: Mapped["StudentProfile"] = relationship("StudentProfile", back_populates="results")
+    subject: Mapped["Subject"] = relationship("Subject", back_populates="results")
+
+    @property
+    def percentage(self) -> float:
+        """Marks expressed as a percentage of `max_marks`."""
+        return round((self.marks / self.max_marks) * 100, 2) if self.max_marks else 0.0
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<Result student={self.student_id} subject={self.subject_id} {self.marks}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  7. ASSIGNMENT
+# ═════════════════════════════════════════════════════════════════════════════
