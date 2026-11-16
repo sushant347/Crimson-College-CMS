@@ -134,3 +134,13 @@ def _grade(percentage: float) -> str:
     return "F"
 
 
+def _get_subject_or_404(db: Session, subject_id: int) -> Subject:
+    subject = db.get(Subject, subject_id)
+    if subject is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Subject {subject_id} does not exist",
+        )
+    return subject
+
+
