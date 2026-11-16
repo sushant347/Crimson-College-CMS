@@ -739,3 +739,55 @@ class Notice(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  15. PASSWORD_RESET_TOKEN
 # ═════════════════════════════════════════════════════════════════════════════
+class PasswordResetToken(Base):
+    """
+    A single-use, time-limited permit to set a new password.
+
+    **The token itself is never stored.** Only a SHA-256 digest of it is, for the
+    same reason passwords are hashed: a database leak would otherwise hand the
+    attacker a working reset link for every pending request, and password reset
+    is a complete account takeover.
+
+    The plaintext exists exactly once, in the email that was sent. If the user
+    loses it, they request another — there is no recovery path, by design.
+
+    Rows are kept after use rather than deleted, so the audit trail can show
+    that a reset happened and when. ``used_at`` is what makes a token
+    single-use; a token with a timestamp there is spent.
+    """
+
+    __tablename__ = "password_reset_tokens"
+    __table_args__ = (
+        # The lookup performed on every reset attempt.
+        Index("ix_reset_token_hash_expiry", "token_hash", "expires_at"),
+        Index("ix_reset_user_created", "user_id", "created_at"),
+        {"comment": "Single-use, time-limited password reset permits"},
+    )
+
+    token_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    # SHA-256 hex digest — 64 characters, never the token itself.
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True, nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, index=True, nullable=True)
+    requested_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    user: Mapped["User"] = relationship("User", back_populates="reset_tokens")
+
+    @property
+    def is_spent(self) -> bool:
+        """True when this permit can no longer be used, for any reason."""
+        return self.used_at is not None or self.expires_at < _clock_now()
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<PasswordResetToken user={self.user_id} spent={self.is_spent}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  14. LOGIN_ATTEMPT  (brute-force protection)
+# ═════════════════════════════════════════════════════════════════════════════
