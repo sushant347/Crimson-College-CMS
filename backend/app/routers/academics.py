@@ -126,3 +126,11 @@ def _percent(part: int | float, whole: int | float) -> float:
     return round(part / whole * 100, 2) if whole else 0.0
 
 
+def _grade(percentage: float) -> str:
+    """Letter grade for a percentage."""
+    for floor, letter in GRADE_BANDS:
+        if percentage >= floor:
+            return letter
+    return "F"
+
+
