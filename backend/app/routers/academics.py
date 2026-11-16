@@ -1,0 +1,128 @@
+"""
+Academic Module — Subjects, Class Schedules, Attendance, Results, Assignments.
+
+All routes are mounted under ``/api/academics``.
+
+Authorisation model
+-------------------
+Guards come from ``app.dependencies`` and follow the hierarchical RBAC model
+described in the proposal (Student 1 < Teacher 2 < Faculty 3 < Admin 4):
+
+======================================  ===============================
+Operation                               Guard
+======================================  ===============================
+Read subjects / schedule / assignments  ``get_current_user``
+Create / edit subjects and schedule     ``require_min_role(FACULTY)``
+Mark attendance, enter marks, post      ``require_min_role(TEACHER)``
+assignments
+Publish results to students             ``RoleChecker([FACULTY, ADMIN])``
+======================================  ===============================
+
+Two further rules are enforced *inside* the handlers, because a role check
+alone cannot express them:
+
+* **Subject ownership.** A Teacher may only write against subjects assigned to
+  them (``_assert_can_edit_subject``). Faculty and Admin bypass this.
+* **Row-level scoping.** A Student is confined to their own records by a
+  ``WHERE`` clause built into the query, never by filtering after the fetch —
+  so there is no window in which another student's rows are in memory.
+
+Query style
+-----------
+Every read uses SQLAlchemy 2.0 ``select()`` executed through
+``db.execute(...)``. Aggregations are pushed into SQL (``func.count``,
+``func.sum`` over a portable ``CASE`` expression) so percentage calculations
+scale with the dataset instead of loading rows into Python.
+"""
+
+from __future__ import annotations
+
+from calendar import monthrange
+from collections import defaultdict
+from datetime import date as date_type
+from datetime import datetime, timezone
+from typing import Dict, List, Optional, Sequence
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from sqlalchemy import Select, and_, case, false, func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.clock import now as clock_now
+from app.core.config import settings
+from app.database import get_db
+from app.dependencies import (
+    get_current_student_profile,
+    get_current_user,
+    require_min_role,
+    write_audit_log,
+)
+from app.models import (
+    Assignment,
+    Attendance,
+    AttendanceStatus,
+    ClassSchedule,
+    DayOfWeek,
+    ExamType,
+    Result,
+    StudentProfile,
+    Subject,
+    User,
+    UserRole,
+)
+from app.schemas import (
+    AssignmentCreate,
+    AssignmentResponse,
+    AssignmentUpdate,
+    AttendanceBulkCreate,
+    AttendanceDayPoint,
+    AttendanceMonthPoint,
+    AttendanceResponse,
+    AttendanceSummary,
+    AttendanceTimeseries,
+    AttendanceUpdate,
+    ClassScheduleCreate,
+    ClassScheduleResponse,
+    ClassScheduleUpdate,
+    CountByLabel,
+    ExamBreakdown,
+    MessageResponse,
+    ResultCreate,
+    ResultPublishRequest,
+    ResultResponse,
+    ResultUpdate,
+    SemesterPerformance,
+    SubjectAttendanceSeries,
+    SubjectCreate,
+    SubjectPerformance,
+    SubjectResponse,
+    SubjectUpdate,
+)
+from app.core.email import notify_low_attendance
+from app.utils.attendance_math import classes_can_miss, classes_must_attend, eligibility_note
+
+router = APIRouter(prefix="/academics", tags=["Academics"])
+
+# ── Reusable guards ──────────────────────────────────────────────────────────
+staff_or_above = require_min_role(UserRole.TEACHER)     # Teacher, Faculty, Admin
+faculty_or_above = require_min_role(UserRole.FACULTY)   # Faculty, Admin
+
+# Portable "1 when Present, else 0" — works on MySQL and SQLite alike, unlike
+# a dialect-specific IF().
+PRESENT_CASE = case((Attendance.status == AttendanceStatus.PRESENT.value, 1), else_=0)
+ABSENT_CASE = case((Attendance.status == AttendanceStatus.ABSENT.value, 1), else_=0)
+
+# Percentage → letter grade, Pokhara University style bands.
+GRADE_BANDS: Sequence[tuple[float, str]] = (
+    (90, "A"), (85, "A-"), (80, "B+"), (75, "B"), (70, "B-"),
+    (65, "C+"), (60, "C"), (55, "C-"), (50, "D+"), (45, "D"), (0, "F"),
+)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  HELPERS
+# ═════════════════════════════════════════════════════════════════════════════
+def _percent(part: int | float, whole: int | float) -> float:
+    """Safe percentage, rounded to two decimals."""
+    return round(part / whole * 100, 2) if whole else 0.0
+
+
