@@ -484,3 +484,33 @@ class Result(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  7. ASSIGNMENT
 # ═════════════════════════════════════════════════════════════════════════════
+class Assignment(Base):
+    """A task issued to the students of a subject."""
+
+    __tablename__ = "assignments"
+    __table_args__ = (
+        Index("ix_assignment_subject_due", "subject_id", "due_date"),
+        {"comment": "Assignments uploaded by teachers"},
+    )
+
+    assignment_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    subject_id: Mapped[int] = mapped_column(
+        ForeignKey("subjects.subject_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    due_date: Mapped[date_type] = mapped_column(Date, index=True, nullable=False)
+    file_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    subject: Mapped["Subject"] = relationship("Subject", back_populates="assignments")
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<Assignment id={self.assignment_id} title={self.title!r}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  8. COMPLAINT
+# ═════════════════════════════════════════════════════════════════════════════
