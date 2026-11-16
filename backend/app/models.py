@@ -514,3 +514,59 @@ class Assignment(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  8. COMPLAINT
 # ═════════════════════════════════════════════════════════════════════════════
+class Complaint(Base):
+    """A grievance filed by a student, tracked through a status workflow."""
+
+    __tablename__ = "complaints"
+    __table_args__ = (
+        Index("ix_complaint_status_created", "status", "created_at"),
+        Index("ix_complaint_category_status", "category", "status"),
+        Index("ix_complaint_assignee_status", "assigned_to", "status"),
+        {"comment": "Student complaints with QR tracking receipts"},
+    )
+
+    complaint_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("student_profiles.student_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    # Handler may leave the institution — keep the complaint, drop the link.
+    assigned_to: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    category: Mapped[ComplaintCategory] = mapped_column(
+        SAEnum(ComplaintCategory, native_enum=False, length=30),
+        default=ComplaintCategory.OTHER,
+        index=True,
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[ComplaintStatus] = mapped_column(
+        SAEnum(ComplaintStatus, native_enum=False, length=20),
+        default=ComplaintStatus.PENDING,
+        index=True,
+        nullable=False,
+    )
+    qr_token: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    resolution_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+    updated_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(),
+        onupdate=_clock_now, index=True, nullable=True
+    )
+    resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, index=True, nullable=True)
+
+    student: Mapped["StudentProfile"] = relationship("StudentProfile", back_populates="complaints")
+    assignee: Mapped[Optional["User"]] = relationship(
+        "User", back_populates="assigned_complaints"
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<Complaint id={self.complaint_id} status={self.status}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  9. EVENT
+# ═════════════════════════════════════════════════════════════════════════════
