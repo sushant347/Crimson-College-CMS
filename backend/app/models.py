@@ -830,3 +830,46 @@ class LoginAttempt(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  13. AUDIT_LOG
 # ═════════════════════════════════════════════════════════════════════════════
+class AuditLog(Base):
+    """
+    Immutable trail of privileged actions.
+
+    `user_id` is SET NULL on delete rather than CASCADE: deleting an account
+    must never erase the record of what that account did.
+    """
+
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("ix_audit_entity_timestamp", "entity", "timestamp"),
+        Index("ix_audit_user_timestamp", "user_id", "timestamp"),
+        Index("ix_audit_action_timestamp", "action", "timestamp"),
+        {"comment": "Security and administrative audit trail"},
+    )
+
+    log_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    entity: Mapped[str] = mapped_column(String(60), index=True, nullable=False)
+    entity_id: Mapped[Optional[int]] = mapped_column(Integer, index=True, nullable=True)
+    detail: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ip_address: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
+
+    # ── Request context, filled by the global interceptor ────────────────────
+    # Without the status code an audit trail cannot distinguish a delete that
+    # succeeded from one the server rejected — which is precisely the question
+    # an audit is asked. `method` and `path` make an entry reproducible.
+    method: Mapped[Optional[str]] = mapped_column(String(10), index=True, nullable=True)
+    path: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    status_code: Mapped[Optional[int]] = mapped_column(Integer, index=True, nullable=True)
+    user_agent: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+
+    timestamp: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    user: Mapped[Optional["User"]] = relationship("User", back_populates="audit_logs")
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<AuditLog id={self.log_id} action={self.action!r} entity={self.entity!r}>"
