@@ -612,3 +612,53 @@ class Event(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  10. EVENT_REGISTRATION
 # ═════════════════════════════════════════════════════════════════════════════
+class EventRegistration(Base):
+    """
+    A student's seat in an event, verified at the door by QR scan.
+
+    ``seat_no`` exists to make **the database** the authority on capacity.
+    Counting rows and then inserting is a check-then-act race: two concurrent
+    registrations can both observe the last free seat and both succeed,
+    overselling the event. Instead each registration claims an explicit seat
+    number, and ``uq_registration_seat`` guarantees no two rows claim the same
+    one — so a lost race surfaces as an ``IntegrityError`` the application can
+    retry, rather than as an oversold event nobody notices until the door.
+    """
+
+    __tablename__ = "event_registrations"
+    __table_args__ = (
+        UniqueConstraint("event_id", "student_id", name="uq_registration_unique"),
+        # The capacity guarantee: one row per seat, enforced by the database.
+        UniqueConstraint("event_id", "seat_no", name="uq_registration_seat"),
+        Index("ix_registration_event_checked", "event_id", "checked_in"),
+        {"comment": "Event registrations with QR-based check-in"},
+    )
+
+    reg_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    event_id: Mapped[int] = mapped_column(
+        ForeignKey("events.event_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    student_id: Mapped[int] = mapped_column(
+        ForeignKey("student_profiles.student_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    # 1-based seat index within the event; never exceeds Event.capacity.
+    seat_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    qr_token: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    checked_in: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    checked_in_at: Mapped[Optional[datetime]] = mapped_column(DateTime, index=True, nullable=True)
+    registered_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    event: Mapped["Event"] = relationship("Event", back_populates="registrations")
+    student: Mapped["StudentProfile"] = relationship(
+        "StudentProfile", back_populates="event_registrations"
+    )
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<EventRegistration id={self.reg_id} checked_in={self.checked_in}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  11. LOST_FOUND_ITEM
+# ═════════════════════════════════════════════════════════════════════════════
