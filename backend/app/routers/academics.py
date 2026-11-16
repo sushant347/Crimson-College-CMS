@@ -144,3 +144,22 @@ def _get_subject_or_404(db: Session, subject_id: int) -> Subject:
     return subject
 
 
+def _assert_can_edit_subject(db: Session, subject_id: int, user: User) -> Subject:
+    """
+    Ownership check for subject-scoped writes.
+
+    Faculty and Admin may act on any subject. A Teacher is restricted to the
+    subjects they are assigned to, so one teacher cannot alter another's
+    attendance registers or marks.
+    """
+    subject = _get_subject_or_404(db, subject_id)
+    if user.role in (UserRole.FACULTY, UserRole.ADMIN):
+        return subject
+    if subject.teacher_id != user.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"You are not the teacher assigned to {subject.code}",
+        )
+    return subject
+
+
