@@ -704,3 +704,38 @@ class LostFoundItem(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  12. NOTICE
 # ═════════════════════════════════════════════════════════════════════════════
+class Notice(Base):
+    """A digital notice-board post, targetable by role and department."""
+
+    __tablename__ = "notices"
+    __table_args__ = (
+        Index("ix_notice_target_created", "target_role", "created_at"),
+        Index("ix_notice_dept_created", "target_dept", "created_at"),
+        {"comment": "Role- and department-targeted notices"},
+    )
+
+    notice_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    posted_by: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    title: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    # NULL in either target column means "everyone".
+    target_role: Mapped[Optional[UserRole]] = mapped_column(
+        SAEnum(UserRole, native_enum=False, length=20), index=True, nullable=True
+    )
+    target_dept: Mapped[Optional[str]] = mapped_column(String(80), index=True, nullable=True)
+    is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    author: Mapped[Optional["User"]] = relationship("User", back_populates="notices_posted")
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<Notice id={self.notice_id} title={self.title!r}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  15. PASSWORD_RESET_TOKEN
+# ═════════════════════════════════════════════════════════════════════════════
