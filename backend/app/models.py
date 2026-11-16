@@ -570,3 +570,45 @@ class Complaint(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  9. EVENT
 # ═════════════════════════════════════════════════════════════════════════════
+class Event(Base):
+    """A campus event open for student registration."""
+
+    __tablename__ = "events"
+    __table_args__ = (
+        Index("ix_event_date_venue", "event_date", "venue"),
+        {"comment": "Campus events with capacity-limited registration"},
+    )
+
+    event_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
+    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    event_date: Mapped[datetime] = mapped_column(DateTime, index=True, nullable=False)
+    venue: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
+    capacity: Mapped[int] = mapped_column(Integer, default=100, nullable=False)
+    is_open: Mapped[bool] = mapped_column(Boolean, default=True, index=True, nullable=False)
+    created_by: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("users.user_id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    creator: Mapped[Optional["User"]] = relationship("User", back_populates="events_created")
+    registrations: Mapped[List["EventRegistration"]] = relationship(
+        "EventRegistration",
+        back_populates="event",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+
+    @property
+    def seats_taken(self) -> int:
+        return len(self.registrations)
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<Event id={self.event_id} title={self.title!r}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  10. EVENT_REGISTRATION
+# ═════════════════════════════════════════════════════════════════════════════
