@@ -662,3 +662,45 @@ class EventRegistration(Base):
 # ═════════════════════════════════════════════════════════════════════════════
 #  11. LOST_FOUND_ITEM
 # ═════════════════════════════════════════════════════════════════════════════
+class LostFoundItem(Base):
+    """A lost or found belonging reported by any campus user."""
+
+    __tablename__ = "lost_found_items"
+    __table_args__ = (
+        Index("ix_lostfound_type_status", "type", "status"),
+        Index("ix_lostfound_category_date", "category", "reported_date"),
+        {"comment": "Lost and found listings"},
+    )
+
+    item_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    reported_by: Mapped[int] = mapped_column(
+        ForeignKey("users.user_id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    type: Mapped[ItemType] = mapped_column(
+        SAEnum(ItemType, native_enum=False, length=10), index=True, nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(150), index=True, nullable=False)
+    category: Mapped[Optional[str]] = mapped_column(String(60), index=True, nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    location: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    image_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    status: Mapped[ItemStatus] = mapped_column(
+        SAEnum(ItemStatus, native_enum=False, length=15),
+        default=ItemStatus.OPEN,
+        index=True,
+        nullable=False,
+    )
+    reported_date: Mapped[date_type] = mapped_column(Date, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+    )
+
+    reporter: Mapped["User"] = relationship("User", back_populates="lost_found_reports")
+
+    def __repr__(self) -> str:  # pragma: no cover
+        return f"<LostFoundItem id={self.item_id} type={self.type} status={self.status}>"
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  12. NOTICE
+# ═════════════════════════════════════════════════════════════════════════════
