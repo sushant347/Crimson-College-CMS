@@ -797,3 +797,37 @@ def check_schedule_clash(
     return MessageResponse(detail="No conflict — this slot is available")
 
 
+@router.put("/schedule/{schedule_id}", response_model=ClassScheduleResponse,
+            summary="Move a timetable block (Faculty / Admin)")
+def update_schedule(
+    schedule_id: int,
+    payload: ClassScheduleUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(faculty_or_above),
+):
+    """Re-runs clash detection against the new position, ignoring itself."""
+    slot = db.get(ClassSchedule, schedule_id)
+    if slot is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"Schedule block {schedule_id} does not exist")
+
+    changes = payload.model_dump(exclude_unset=True)
+    target_day = changes.get("day_of_week", slot.day_of_week)
+    target_slot = changes.get("time_slot", slot.time_slot)
+    target_room = changes.get("room", slot.room)
+
+    clashes = _detect_schedule_clashes(
+        db, slot.subject, target_day, target_slot, target_room,
+        exclude_schedule_id=schedule_id,
+    )
+    if clashes:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Schedule conflict — " + "; ".join(clashes))
+
+    for field, value in changes.items():
+        setattr(slot, field, value)
+    db.commit()
+    db.refresh(slot)
+    return slot
+
+
