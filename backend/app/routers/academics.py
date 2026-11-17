@@ -495,3 +495,71 @@ def _detect_schedule_clashes(
     return clashes
 
 
+@router.get(
+    "/schedule",
+    response_model=List[ClassScheduleResponse],
+    summary="Weekly timetable, scoped to the caller's role",
+)
+def list_schedule(
+    semester: Optional[int] = Query(default=None, ge=1, le=8),
+    subject_id: Optional[int] = Query(default=None, ge=1),
+    day_of_week: Optional[DayOfWeek] = None,
+    department: Optional[str] = Query(default=None, max_length=80),
+    teacher_id: Optional[int] = Query(default=None, ge=1),
+    all_slots: bool = Query(default=False, description="Staff only: ignore the role scope"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    * **Student** → the timetable of the subjects they are enrolled in.
+    * **Teacher** → the slots for the subjects they teach.
+    * **Faculty / Admin** → everything, filterable by semester, subject or day.
+    """
+    stmt = (
+        select(ClassSchedule)
+        .join(Subject, Subject.subject_id == ClassSchedule.subject_id)
+        .options(selectinload(ClassSchedule.subject).selectinload(Subject.teacher))
+    )
+
+    if current_user.role == UserRole.STUDENT:
+        profile = current_user.student_profile
+        if profile is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                "No student profile is linked to this account")
+        stmt = stmt.where(_enrolled_subject_filter(profile))
+    elif current_user.role == UserRole.TEACHER and not all_slots:
+        stmt = stmt.where(Subject.teacher_id == current_user.user_id)
+
+    elif current_user.role == UserRole.FACULTY and not all_slots:
+        # Faculty sees their department by default (or department-agnostic subjects)
+        if current_user.department:
+            stmt = stmt.where(
+                or_(
+                    Subject.department == current_user.department,
+                    Subject.department.is_(None),
+                )
+            )
+
+    # department / teacher filters are privileged: Faculty/Admin (or an
+    # explicit `all_slots=true` staff request) may narrow the result set.
+    if department is not None:
+        if current_user.role not in (UserRole.FACULTY, UserRole.ADMIN) and not all_slots:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Not allowed to filter by department")
+        stmt = stmt.where(Subject.department == department)
+    if teacher_id is not None:
+        if current_user.role not in (UserRole.FACULTY, UserRole.ADMIN) and not all_slots:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Not allowed to filter by teacher")
+        stmt = stmt.where(Subject.teacher_id == teacher_id)
+
+    if semester is not None:
+        stmt = stmt.where(Subject.semester == semester)
+    if subject_id is not None:
+        stmt = stmt.where(ClassSchedule.subject_id == subject_id)
+    if day_of_week is not None:
+        stmt = stmt.where(ClassSchedule.day_of_week == day_of_week)
+
+    return db.execute(
+        stmt.order_by(ClassSchedule.time_slot, ClassSchedule.day_of_week)
+    ).scalars().all()
+
+
