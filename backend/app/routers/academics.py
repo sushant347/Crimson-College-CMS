@@ -224,3 +224,13 @@ def _enrolled_subject_filter(profile: StudentProfile) -> Select:
     )
 
 
+def _with_percentage(result: Result) -> ResultResponse:
+    """Serialise a Result, filling in the computed percentage field."""
+    payload = ResultResponse.model_validate(result)
+    payload.percentage = result.percentage
+    return payload
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  1. SUBJECTS
+# ═════════════════════════════════════════════════════════════════════════════
