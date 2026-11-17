@@ -234,3 +234,65 @@ def _with_percentage(result: Result) -> ResultResponse:
 # ═════════════════════════════════════════════════════════════════════════════
 #  1. SUBJECTS
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get(
+    "/subjects",
+    response_model=List[SubjectResponse],
+    summary="List subjects, scoped to the caller's role",
+)
+def list_subjects(
+    semester: Optional[int] = Query(default=None, ge=1, le=8),
+    department: Optional[str] = Query(default=None, max_length=80),
+    teacher_id: Optional[int] = Query(default=None, ge=1),
+    all_subjects: bool = Query(
+        default=False, description="Staff only: ignore the role-based scope"
+    ),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Role-aware subject listing.
+
+    * **Student** → the subjects they are enrolled in (their semester, and their
+      department or a department-agnostic subject).
+    * **Teacher** → the subjects assigned to them.
+    * **Faculty** → their department by default, or everything with
+      ``all_subjects=true``.
+    * **Admin** → everything.
+
+    Explicit query parameters always win over the implicit scope, which lets an
+    administrative screen reuse the same endpoint.
+    """
+    stmt = select(Subject).options(selectinload(Subject.teacher))
+
+    if current_user.role == UserRole.STUDENT:
+        profile = current_user.student_profile
+        if profile is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No student profile is linked to this account",
+            )
+        stmt = stmt.where(_enrolled_subject_filter(profile))
+
+    elif current_user.role == UserRole.TEACHER:
+        stmt = stmt.where(Subject.teacher_id == current_user.user_id)
+
+    elif current_user.role == UserRole.FACULTY and not all_subjects:
+        if current_user.department:
+            stmt = stmt.where(
+                or_(
+                    Subject.department == current_user.department,
+                    Subject.department.is_(None),
+                )
+            )
+
+    # Caller-supplied filters, applied on top of the role scope.
+    if semester is not None:
+        stmt = stmt.where(Subject.semester == semester)
+    if department:
+        stmt = stmt.where(Subject.department == department)
+    if teacher_id is not None:
+        stmt = stmt.where(Subject.teacher_id == teacher_id)
+
+    return db.execute(stmt.order_by(Subject.semester, Subject.code)).scalars().all()
+
+
