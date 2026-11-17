@@ -831,3 +831,22 @@ def update_schedule(
     return slot
 
 
+@router.delete("/schedule/{schedule_id}", response_model=MessageResponse,
+               summary="Delete a timetable block (Faculty / Admin)")
+def delete_schedule(
+    schedule_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(faculty_or_above),
+):
+    slot = db.get(ClassSchedule, schedule_id)
+    if slot is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"Schedule block {schedule_id} does not exist")
+    db.delete(slot)
+    db.commit()
+    return MessageResponse(detail="Timetable block deleted")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  3. ATTENDANCE
+# ═════════════════════════════════════════════════════════════════════════════
