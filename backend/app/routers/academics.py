@@ -412,3 +412,22 @@ def update_subject(
     return subject
 
 
+@router.delete("/subjects/{subject_id}", response_model=MessageResponse,
+               summary="Delete a subject (Faculty / Admin)")
+def delete_subject(
+    subject_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """Removes the subject; ON DELETE CASCADE clears its dependent records."""
+    subject = _get_subject_or_404(db, subject_id)
+    write_audit_log(db, current_user, "DELETE", "Subject", subject_id, subject.code, request)
+    db.delete(subject)
+    db.commit()
+    return MessageResponse(detail=f"Subject {subject.code} deleted")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  2. CLASS SCHEDULE
+# ═════════════════════════════════════════════════════════════════════════════
