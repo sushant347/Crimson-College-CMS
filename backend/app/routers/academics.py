@@ -431,3 +431,67 @@ def delete_subject(
 # ═════════════════════════════════════════════════════════════════════════════
 #  2. CLASS SCHEDULE
 # ═════════════════════════════════════════════════════════════════════════════
+def _detect_schedule_clashes(
+    db: Session,
+    subject: Subject,
+    day_of_week: DayOfWeek,
+    time_slot: str,
+    room: str,
+    exclude_schedule_id: Optional[int] = None,
+) -> List[str]:
+    """
+    Return a human-readable description of every clash a candidate slot causes.
+
+    Three distinct conflicts are checked, because a timetable is only valid if
+    all three hold:
+
+    1. **Room clash** — two classes in the same room at the same time.
+    2. **Teacher clash** — one teacher expected in two places at once.
+    3. **Cohort clash** — two subjects of the same semester *and* department
+       scheduled together, which would force students to choose.
+
+    Returning a list rather than raising lets the caller report every problem in
+    one 400 instead of making the user fix them one at a time.
+    """
+    same_slot = (
+        select(ClassSchedule)
+        .join(Subject, Subject.subject_id == ClassSchedule.subject_id)
+        .options(selectinload(ClassSchedule.subject).selectinload(Subject.teacher))
+        .where(
+            ClassSchedule.day_of_week == day_of_week,
+            ClassSchedule.time_slot == time_slot,
+        )
+    )
+    if exclude_schedule_id is not None:
+        same_slot = same_slot.where(ClassSchedule.schedule_id != exclude_schedule_id)
+
+    clashes: List[str] = []
+    for existing in db.execute(same_slot).scalars().all():
+        other = existing.subject
+        if existing.room.strip().lower() == room.strip().lower():
+            clashes.append(
+                f"Room '{existing.room}' is already booked for {other.code} "
+                f"on {day_of_week.value} at {time_slot}"
+            )
+        if (
+            subject.teacher_id is not None
+            and other.teacher_id == subject.teacher_id
+            and other.subject_id != subject.subject_id
+        ):
+            teacher_label = other.teacher.email if other.teacher else "the assigned teacher"
+            clashes.append(
+                f"{teacher_label} is already teaching {other.code} "
+                f"on {day_of_week.value} at {time_slot}"
+            )
+        if (
+            other.subject_id != subject.subject_id
+            and other.semester == subject.semester
+            and other.department == subject.department
+        ):
+            clashes.append(
+                f"Semester {subject.semester} {subject.department or ''} already has "
+                f"{other.code} on {day_of_week.value} at {time_slot}".replace("  ", " ")
+            )
+    return clashes
+
+
