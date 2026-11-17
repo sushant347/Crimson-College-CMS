@@ -730,3 +730,70 @@ def create_schedule(
     return slot
 
 
+@router.post(
+    "/schedule/check-clash",
+    response_model=MessageResponse,
+    summary="Dry-run a timetable block without saving it (Faculty / Admin)",
+)
+def check_schedule_clash(
+    payload: ClassScheduleCreate,
+    db: Session = Depends(get_db),
+    _: User = Depends(faculty_or_above),
+):
+    """
+    Validate a candidate block and report conflicts without writing anything.
+    Lets the UI warn the user before they press Save.
+    """
+    subject = _get_subject_or_404(db, payload.subject_id)
+
+    # Mirror the server-side assignment logic: determine which room a real
+    # create call would end up using and run clash detection against it.
+    requested_room = (payload.room or "").strip() if hasattr(payload, 'room') else ""
+    requested_room = requested_room or None
+
+    pair_room = db.execute(
+        select(ClassSchedule.room)
+        .join(Subject, Subject.subject_id == ClassSchedule.subject_id)
+        .where(Subject.semester == subject.semester,
+               Subject.department == subject.department)
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if pair_room is not None:
+        assigned_room = pair_room
+    elif requested_room is not None:
+        assigned_room = requested_room
+    else:
+        base = f"{(subject.department or 'GEN').upper()}-{subject.semester}"
+        candidate = base
+        suffix = 1
+        while True:
+            other_pair = (
+                select(Subject.semester, Subject.department)
+                .select_from(ClassSchedule)
+                .join(Subject, Subject.subject_id == ClassSchedule.subject_id)
+                .where(func.lower(ClassSchedule.room) == candidate.strip().lower())
+                .limit(1)
+            )
+            row = db.execute(other_pair).one_or_none()
+            if row is None:
+                assigned_room = candidate
+                break
+            existing_semester, existing_dept = row[0], row[1]
+            if (existing_semester == subject.semester and (existing_dept or "") == (subject.department or "")):
+                assigned_room = candidate
+                break
+            suffix += 1
+            candidate = f"{base}-{suffix}"
+
+    clashes = _detect_schedule_clashes(
+        db, subject, payload.day_of_week, payload.time_slot, assigned_room
+    )
+    if clashes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Schedule conflict — " + "; ".join(clashes),
+        )
+    return MessageResponse(detail="No conflict — this slot is available")
+
+
