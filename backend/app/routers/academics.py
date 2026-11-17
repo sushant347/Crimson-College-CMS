@@ -209,3 +209,18 @@ def _department_scoped(stmt: Select, current_user: User, department_column) -> S
     return stmt.where(department_column == current_user.department)
 
 
+def _enrolled_subject_filter(profile: StudentProfile) -> Select:
+    """
+    The subjects a student is enrolled in.
+
+    There is no explicit enrolment table: enrolment is derived from the
+    student's semester, plus the subject's department when one is set. A subject
+    with ``department IS NULL`` is treated as open to every department of that
+    semester.
+    """
+    return and_(
+        Subject.semester == profile.semester,
+        or_(Subject.department.is_(None), Subject.department == profile.department),
+    )
+
+
