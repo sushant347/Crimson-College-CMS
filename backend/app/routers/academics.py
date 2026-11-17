@@ -563,3 +563,170 @@ def list_schedule(
     ).scalars().all()
 
 
+@router.post(
+    "/schedule",
+    response_model=ClassScheduleResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a timetable block, rejecting clashes (Faculty / Admin)",
+)
+def create_schedule(
+    payload: ClassScheduleCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    Create a weekly block after verifying it introduces no room, teacher or
+    cohort conflict. Any conflict yields **400 Bad Request** listing every
+    problem found.
+    """
+    subject = _get_subject_or_404(db, payload.subject_id)
+
+    # Normalize incoming room value: allow omitted or blank and treat as None
+    requested_room = (payload.room or "").strip() if hasattr(payload, 'room') else ""
+    requested_room = requested_room or None
+
+    # Exact duplicate of an existing block for this subject.
+    duplicate = db.execute(
+        select(ClassSchedule.schedule_id).where(
+            ClassSchedule.subject_id == payload.subject_id,
+            ClassSchedule.day_of_week == payload.day_of_week,
+            ClassSchedule.time_slot == payload.time_slot,
+        )
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{subject.code} is already scheduled for that day and time slot",
+        )
+
+    # Prevent the same subject appearing more than once on the same day
+    existing_same_day = db.execute(
+        select(ClassSchedule.schedule_id)
+        .where(
+            ClassSchedule.subject_id == payload.subject_id,
+            ClassSchedule.day_of_week == payload.day_of_week,
+        )
+    ).scalar_one_or_none()
+    if existing_same_day is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{subject.code} already has a slot on {payload.day_of_week}."
+        )
+
+    # Enforce consistent room assignment for a subject: every schedule row for
+    # the same subject must use the same room. If the subject already has a
+    # room, the requested room (if any) must match. Otherwise the server will
+    # allocate or adopt a canonical room for the (department, semester) pair.
+    other_room = db.execute(
+        select(ClassSchedule.room)
+        .where(ClassSchedule.subject_id == payload.subject_id)
+        .limit(1)
+    ).scalar_one_or_none()
+    if other_room is not None and requested_room is not None and other_room.strip().lower() != requested_room.strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Room mismatch for {subject.code}: existing room {other_room}, "
+                f"tried to schedule in {requested_room}. Keep a single room per subject."
+            ),
+        )
+
+    # Enforce a fixed room per (department, semester) pair. The first slot
+    # created for a given department+semester establishes the canonical room;
+    # subsequent slots for that pair must use the same room. This avoids the
+    # situation where a semester's classes appear across different rooms.
+    pair_room = db.execute(
+        select(ClassSchedule.room)
+        .join(Subject, Subject.subject_id == ClassSchedule.subject_id)
+        .where(Subject.semester == subject.semester,
+               Subject.department == subject.department)
+        .limit(1)
+    ).scalar_one_or_none()
+
+    # Decide the room to use for this new slot. Priority:
+    # 1. If the subject already has a room, use it.
+    # 2. If a room was requested, use it (after checks above).
+    # 3. If a canonical pair_room exists, adopt it.
+    # 4. Otherwise allocate a deterministic room name and ensure it isn't
+    #    already claimed by another (semester, department) pair.
+    assigned_room = None
+    if other_room is not None:
+        assigned_room = other_room
+    elif requested_room is not None:
+        assigned_room = requested_room
+    elif pair_room is not None:
+        assigned_room = pair_room
+    else:
+        # Compute a base room token like 'BCA-3' or 'GEN-3' and ensure it's unique
+        base = f"{(subject.department or 'GEN').upper()}-{subject.semester}"
+        candidate = base
+        suffix = 1
+        # If candidate is already claimed by a different pair, increment suffix
+        while True:
+            other_pair = (
+                select(Subject.semester, Subject.department)
+                .select_from(ClassSchedule)
+                .join(Subject, Subject.subject_id == ClassSchedule.subject_id)
+                .where(func.lower(ClassSchedule.room) == candidate.strip().lower())
+                .limit(1)
+            )
+            row = db.execute(other_pair).one_or_none()
+            if row is None:
+                assigned_room = candidate
+                break
+            existing_semester, existing_dept = row[0], row[1]
+            if (existing_semester == subject.semester and (existing_dept or "") == (subject.department or "")):
+                assigned_room = candidate
+                break
+            suffix += 1
+            candidate = f"{base}-{suffix}"
+
+    # If no canonical room exists yet for this (department, semester) pair,
+    # prevent claiming a room that's already been claimed by a different
+    # department+semester combination. This keeps the mapping one-to-one so
+    # faculties/semesters don't inadvertently share canonical rooms.
+    if pair_room is None:
+        other_pair = (
+            select(Subject.semester, Subject.department)
+            .select_from(ClassSchedule)
+            .join(Subject, Subject.subject_id == ClassSchedule.subject_id)
+            .where(func.lower(ClassSchedule.room) == payload.room.strip().lower())
+            .limit(1)
+        )
+        row = db.execute(other_pair).one_or_none()
+        if row is not None:
+            existing_semester, existing_dept = row[0], row[1]
+            if (existing_semester != subject.semester
+                    or (existing_dept or "") != (subject.department or "")):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Room {payload.room} is already assigned to Semester {existing_semester} "
+                        f"{existing_dept or ''}; choose a different room for Semester {subject.semester} "
+                        f"{subject.department or ''}."
+                    ),
+                )
+
+    clashes = _detect_schedule_clashes(
+        db, subject, payload.day_of_week, payload.time_slot, assigned_room
+    )
+    if clashes:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Schedule conflict — " + "; ".join(clashes),
+        )
+
+    # Persist using the assigned room.
+    slot_data = payload.model_dump()
+    slot_data["room"] = assigned_room
+    slot = ClassSchedule(**slot_data)
+    db.add(slot)
+    db.flush()
+    write_audit_log(db, current_user, "CREATE", "ClassSchedule", slot.schedule_id,
+                    f"{subject.code} {payload.day_of_week.value} {payload.time_slot}", request)
+    db.commit()
+    db.refresh(slot)
+    return slot
+
+
