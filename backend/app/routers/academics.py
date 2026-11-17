@@ -163,3 +163,36 @@ def _assert_can_edit_subject(db: Session, subject_id: int, user: User) -> Subjec
     return subject
 
 
+def _resolve_student(db: Session, student_id: int, current_user: User) -> StudentProfile:
+    """
+    Resolve a ``{student_id}`` path parameter, enforcing row-level access.
+
+    A Student may only ever address their own profile; any other id returns 403
+    rather than 404, because leaking "this id exists" is itself information.
+    Admin may address any student. Teacher/Faculty are confined to their own
+    department — the same pattern complaints.py and notices.py use — and a
+    staff account with no department set fails closed rather than seeing
+    every student on campus.
+    """
+    profile = db.get(StudentProfile, student_id)
+    if profile is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Student profile {student_id} does not exist",
+        )
+    if current_user.role == UserRole.STUDENT:
+        if profile.user_id != current_user.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You may only view your own academic records",
+            )
+        return profile
+    if current_user.role in (UserRole.TEACHER, UserRole.FACULTY):
+        if not current_user.department or profile.department != current_user.department:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This student is outside your department",
+            )
+    return profile
+
+
