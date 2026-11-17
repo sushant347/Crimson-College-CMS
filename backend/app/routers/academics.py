@@ -375,3 +375,40 @@ def create_subject(
     return subject
 
 
+@router.put("/subjects/{subject_id}", response_model=SubjectResponse,
+            summary="Update a subject (Faculty / Admin)")
+def update_subject(
+    subject_id: int,
+    payload: SubjectUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """A Faculty member may only move a subject into their own department."""
+    subject = _get_subject_or_404(db, subject_id)
+    changes = payload.model_dump(exclude_unset=True)
+
+    if (
+        current_user.role == UserRole.FACULTY
+        and current_user.department
+        and changes.get("department") not in (None, current_user.department)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"You may only set your own department ({current_user.department})",
+        )
+
+    if "code" in changes and changes["code"] != subject.code:
+        clash = db.execute(
+            select(Subject.subject_id).where(Subject.code == changes["code"])
+        ).scalar_one_or_none()
+        if clash is not None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                f"Subject code '{changes['code']}' is already in use")
+
+    for field, value in changes.items():
+        setattr(subject, field, value)
+    db.commit()
+    db.refresh(subject)
+    return subject
+
+
