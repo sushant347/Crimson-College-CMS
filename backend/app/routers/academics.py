@@ -296,3 +296,20 @@ def list_subjects(
     return db.execute(stmt.order_by(Subject.semester, Subject.code)).scalars().all()
 
 
+@router.get("/subjects/{subject_id}", response_model=SubjectResponse, summary="Get one subject")
+def get_subject(
+    subject_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    stmt = (
+        select(Subject)
+        .options(selectinload(Subject.teacher))
+        .where(Subject.subject_id == subject_id)
+    )
+    subject = db.execute(stmt).scalar_one_or_none()
+    if subject is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Subject {subject_id} does not exist")
+    return subject
+
+
