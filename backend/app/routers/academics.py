@@ -196,3 +196,16 @@ def _resolve_student(db: Session, student_id: int, current_user: User) -> Studen
     return profile
 
 
+def _department_scoped(stmt: Select, current_user: User, department_column) -> Select:
+    """
+    Narrow a query to the caller's department for Teacher/Faculty.
+
+    Mirrors ``complaints.py``'s ``_apply_visibility``: a staff account with no
+    department set fails closed to an empty result rather than falling
+    through to see every student's records.
+    """
+    if not current_user.department:
+        return stmt.where(false())
+    return stmt.where(department_column == current_user.department)
+
+
