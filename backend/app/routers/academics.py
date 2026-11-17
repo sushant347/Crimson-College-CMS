@@ -313,3 +313,65 @@ def get_subject(
     return subject
 
 
+@router.post(
+    "/subjects",
+    response_model=SubjectResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a subject (Faculty / Admin)",
+)
+def create_subject(
+    payload: SubjectCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    A Faculty member may only create subjects for **their own** department —
+    the same rule ``notices.py`` applies to publishing. Leaving ``department``
+    blank as Faculty is interpreted as "my department", not department-agnostic,
+    for the same reason: an omission should not default to something wider
+    than the caller can see.
+    """
+    duplicate = db.execute(
+        select(Subject.subject_id).where(Subject.code == payload.code)
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Subject code '{payload.code}' is already in use",
+        )
+
+    department = payload.department
+    if current_user.role == UserRole.FACULTY and current_user.department:
+        if department is None:
+            department = current_user.department
+        elif department != current_user.department:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"You may only create subjects for your own department "
+                       f"({current_user.department})",
+            )
+
+    # A subject may only be assigned to an account that can actually teach.
+    if payload.teacher_id is not None:
+        teacher = db.get(User, payload.teacher_id)
+        if teacher is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Assigned teacher does not exist")
+        if teacher.role not in (UserRole.TEACHER, UserRole.FACULTY):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Only Teacher or Faculty accounts can be assigned to a subject",
+            )
+
+    subject_data = payload.model_dump()
+    subject_data["department"] = department
+    subject = Subject(**subject_data)
+    db.add(subject)
+    db.flush()
+    write_audit_log(db, current_user, "CREATE", "Subject", subject.subject_id,
+                    payload.code, request)
+    db.commit()
+    db.refresh(subject)
+    return subject
+
+
