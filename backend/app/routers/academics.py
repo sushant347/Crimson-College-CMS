@@ -1693,3 +1693,22 @@ def list_assignments(
     ).scalars().all()
 
 
+@router.get("/assignments/{assignment_id}", response_model=AssignmentResponse,
+            summary="Get one assignment")
+def get_assignment(
+    assignment_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    stmt = (
+        select(Assignment)
+        .options(selectinload(Assignment.subject))
+        .where(Assignment.assignment_id == assignment_id)
+    )
+    assignment = db.execute(stmt).scalar_one_or_none()
+    if assignment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"Assignment {assignment_id} does not exist")
+    return assignment
+
+
