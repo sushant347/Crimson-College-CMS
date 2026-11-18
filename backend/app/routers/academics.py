@@ -1237,3 +1237,26 @@ def attendance_timeseries(
     )
 
 
+@router.put("/attendance/{attendance_id}", response_model=AttendanceResponse,
+            summary="Correct a single attendance mark (Teacher+)")
+def update_attendance(
+    attendance_id: int,
+    payload: AttendanceUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    record = db.get(Attendance, attendance_id)
+    if record is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"Attendance record {attendance_id} does not exist")
+    _assert_can_edit_subject(db, record.subject_id, current_user)
+    record.status = payload.status
+    record.marked_by = current_user.user_id
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  4. RESULTS
+# ═════════════════════════════════════════════════════════════════════════════
