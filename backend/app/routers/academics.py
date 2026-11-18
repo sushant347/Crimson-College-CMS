@@ -1388,3 +1388,112 @@ def list_results(
     return [_with_percentage(row) for row in rows]
 
 
+@router.get(
+    "/results/student/{student_id}",
+    response_model=SemesterPerformance,
+    summary="Aggregated semester performance",
+)
+def semester_performance(
+    student_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Roll every result for a student up into a semester report: per-subject
+    totals with a letter grade, a per-exam-type breakdown for trend charting,
+    and the overall aggregate.
+
+    A Student sees only published results, so the percentage they read always
+    matches the marks they can actually see. Staff see everything, plus a
+    ``pending_publication`` count of entered-but-unapproved rows.
+    """
+    profile = _resolve_student(db, student_id, current_user)
+    is_student = current_user.role == UserRole.STUDENT
+
+    stmt = (
+        select(Result)
+        .options(selectinload(Result.subject))
+        .where(Result.student_id == profile.student_id)
+    )
+    if is_student:
+        stmt = stmt.where(Result.is_published.is_(True))
+    rows = db.execute(stmt).scalars().all()
+
+    pending = 0 if is_student else int(db.execute(
+        select(func.count(Result.result_id)).where(
+            Result.student_id == profile.student_id,
+            Result.is_published.is_(False),
+        )
+    ).scalar_one() or 0)
+
+    # Group by subject, keeping each exam entry for the breakdown.
+    grouped: Dict[int, Dict] = {}
+    for row in rows:
+        bucket = grouped.setdefault(row.subject_id, {
+            "subject": row.subject, "obtained": 0.0, "total": 0.0, "exams": [],
+        })
+        bucket["obtained"] += row.marks
+        bucket["total"] += row.max_marks
+        bucket["exams"].append(ExamBreakdown(
+            exam_type=row.exam_type, marks=row.marks,
+            max_marks=row.max_marks, percentage=row.percentage,
+        ))
+
+    by_subject: List[SubjectPerformance] = []
+    for subject_id_, bucket in grouped.items():
+        subject = bucket["subject"]
+        percentage = _percent(bucket["obtained"], bucket["total"])
+        by_subject.append(SubjectPerformance(
+            subject_id=subject_id_,
+            subject_code=subject.code if subject else f"#{subject_id_}",
+            subject_name=subject.name if subject else "Unknown subject",
+            credit_hours=subject.credit_hours if subject else None,
+            obtained=round(bucket["obtained"], 2),
+            total=round(bucket["total"], 2),
+            percentage=percentage,
+            grade=_grade(percentage),
+            exams=sorted(bucket["exams"], key=lambda e: e.exam_type.value),
+        ))
+    by_subject.sort(key=lambda s: s.subject_code)
+
+    # Average percentage per exam type — the result-trend series.
+    exam_totals: Dict[str, Dict[str, float]] = defaultdict(
+        lambda: {"obtained": 0.0, "total": 0.0}
+    )
+    for row in rows:
+        exam_totals[row.exam_type.value]["obtained"] += row.marks
+        exam_totals[row.exam_type.value]["total"] += row.max_marks
+
+    exam_order = [e.value for e in ExamType]
+    by_exam_type = [
+        CountByLabel(label=label, value=_percent(values["obtained"], values["total"]))
+        for label, values in sorted(
+            exam_totals.items(),
+            key=lambda kv: exam_order.index(kv[0]) if kv[0] in exam_order else 99,
+        )
+    ]
+
+    total_obtained = round(sum(s.obtained for s in by_subject), 2)
+    total_max = round(sum(s.total for s in by_subject), 2)
+    overall = _percent(total_obtained, total_max)
+    ranked = sorted(by_subject, key=lambda s: s.percentage, reverse=True)
+
+    return SemesterPerformance(
+        student_id=profile.student_id,
+        roll_no=profile.roll_no,
+        full_name=profile.full_name,
+        semester=profile.semester,
+        department=profile.department,
+        subjects_graded=len(by_subject),
+        total_obtained=total_obtained,
+        total_max=total_max,
+        overall_percentage=overall,
+        overall_grade=_grade(overall),
+        best_subject=ranked[0].subject_code if ranked else None,
+        weakest_subject=ranked[-1].subject_code if ranked else None,
+        pending_publication=pending,
+        by_subject=by_subject,
+        by_exam_type=by_exam_type,
+    )
+
+
