@@ -1624,3 +1624,22 @@ def update_result(
     return _with_percentage(result)
 
 
+@router.delete("/results/{result_id}", response_model=MessageResponse,
+               summary="Delete a result (Teacher+)")
+def delete_result(
+    result_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    result = db.get(Result, result_id)
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Result {result_id} does not exist")
+    _assert_can_edit_subject(db, result.subject_id, current_user)
+    db.delete(result)
+    db.commit()
+    return MessageResponse(detail="Result deleted")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  5. ASSIGNMENTS
+# ═════════════════════════════════════════════════════════════════════════════
