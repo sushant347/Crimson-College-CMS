@@ -1497,3 +1497,40 @@ def semester_performance(
     )
 
 
+@router.put(
+    "/results/{result_id}/publish",
+    response_model=ResultResponse,
+    summary="Publish or retract one result (Faculty / Admin)",
+)
+def publish_result(
+    result_id: int,
+    payload: ResultPublishRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    Flip the ``is_published`` flag on a single result.
+
+    Deliberately gated at Faculty level: the teacher who entered the marks is
+    not the person who releases them, which is the approval step the proposal
+    describes ("Faculty members … approve academic entries").
+    """
+    result = db.get(Result, result_id)
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Result {result_id} does not exist")
+
+    result.is_published = payload.is_published
+    result.published_at = clock_now() if payload.is_published else None
+    result.published_by = current_user.user_id if payload.is_published else None
+
+    write_audit_log(
+        db, current_user,
+        "PUBLISH_RESULT" if payload.is_published else "RETRACT_RESULT",
+        "Result", result_id, f"subject={result.subject_id}", request,
+    )
+    db.commit()
+    db.refresh(result)
+    return _with_percentage(result)
+
+
