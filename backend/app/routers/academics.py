@@ -1534,3 +1534,55 @@ def publish_result(
     return _with_percentage(result)
 
 
+@router.put(
+    "/results/publish-batch",
+    response_model=MessageResponse,
+    summary="Publish or retract a whole subject/exam at once (Faculty / Admin)",
+)
+def publish_results_batch(
+    payload: ResultPublishRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    Bulk publication — the realistic workflow, since marks are released for an
+    entire class at once rather than student by student.
+    """
+    if payload.subject_id is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "subject_id is required for a batch publish")
+    subject = _get_subject_or_404(db, payload.subject_id)
+
+    stmt = select(Result).where(Result.subject_id == payload.subject_id)
+    if payload.exam_type is not None:
+        stmt = stmt.where(Result.exam_type == payload.exam_type)
+    rows = db.execute(stmt).scalars().all()
+
+    if not rows:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            "No results found for that subject and exam type")
+
+    now = clock_now()
+    changed = 0
+    for row in rows:
+        if row.is_published != payload.is_published:
+            row.is_published = payload.is_published
+            row.published_at = now if payload.is_published else None
+            row.published_by = current_user.user_id if payload.is_published else None
+            changed += 1
+
+    scope = payload.exam_type.value if payload.exam_type else "all exams"
+    write_audit_log(
+        db, current_user,
+        "PUBLISH_RESULT" if payload.is_published else "RETRACT_RESULT",
+        "Result", payload.subject_id, f"{subject.code} {scope} count={changed}", request,
+    )
+    db.commit()
+
+    verb = "published" if payload.is_published else "retracted"
+    return MessageResponse(
+        detail=f"{changed} result(s) {verb} for {subject.code} ({scope})"
+    )
+
+
