@@ -1732,3 +1732,27 @@ def create_assignment(
     return assignment
 
 
+@router.put("/assignments/{assignment_id}", response_model=AssignmentResponse,
+            summary="Update an assignment (Teacher+)")
+def update_assignment(
+    assignment_id: int,
+    payload: AssignmentUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    assignment = db.get(Assignment, assignment_id)
+    if assignment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"Assignment {assignment_id} does not exist")
+    _assert_can_edit_subject(db, assignment.subject_id, current_user)
+
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields supplied to update")
+    for field, value in changes.items():
+        setattr(assignment, field, value)
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
