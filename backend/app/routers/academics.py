@@ -1020,3 +1020,56 @@ def list_attendance(
     ).scalars().all()
 
 
+@router.get(
+    "/attendance/summary",
+    response_model=List[AttendanceSummary],
+    summary="Attendance percentage per subject",
+)
+def attendance_summary(
+    student_id: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Compact per-subject view — held, attended, percentage, risk flag."""
+    if current_user.role == UserRole.STUDENT:
+        profile = current_user.student_profile
+        if profile is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                "No student profile is linked to this account")
+        target = profile.student_id
+    else:
+        if student_id is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "student_id is required for staff accounts")
+        target = _resolve_student(db, student_id, current_user).student_id
+
+    rows = db.execute(
+        select(
+            Subject.subject_id,
+            Subject.name,
+            Subject.code,
+            func.count(Attendance.attendance_id).label("held"),
+            func.sum(PRESENT_CASE).label("present"),
+        )
+        .join(Attendance, Attendance.subject_id == Subject.subject_id)
+        .where(Attendance.student_id == target)
+        .group_by(Subject.subject_id, Subject.name, Subject.code)
+        .order_by(Subject.code)
+    ).all()
+
+    output: List[AttendanceSummary] = []
+    for subject_id_, name, code, held, present in rows:
+        held, present = int(held or 0), int(present or 0)
+        percentage = _percent(present, held)
+        threshold = settings.ATTENDANCE_THRESHOLD
+        output.append(AttendanceSummary(
+            subject_id=subject_id_, subject_name=name, subject_code=code,
+            total_classes=held, attended=present, percentage=percentage,
+            below_threshold=percentage < threshold,
+            can_miss=classes_can_miss(present, held, threshold),
+            must_attend=classes_must_attend(present, held, threshold),
+            note=eligibility_note(present, held, threshold),
+        ))
+    return output
+
+
