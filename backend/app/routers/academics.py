@@ -965,3 +965,58 @@ def mark_attendance(
     )
 
 
+@router.get(
+    "/attendance",
+    response_model=List[AttendanceResponse],
+    summary="Raw attendance records",
+)
+def list_attendance(
+    student_id: Optional[int] = Query(default=None, ge=1),
+    subject_id: Optional[int] = Query(default=None, ge=1),
+    date_from: Optional[date_type] = None,
+    date_to: Optional[date_type] = None,
+    attendance_status: Optional[AttendanceStatus] = Query(default=None, alias="status"),
+    limit: int = Query(default=500, ge=1, le=2000),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Flat record list.
+
+    A Student is scoped to their own rows by the query. Teacher/Faculty are
+    confined to their own department — matching complaints.py/notices.py —
+    rather than being able to pull any student's raw attendance by id. Admin
+    is unrestricted.
+    """
+    stmt = select(Attendance).options(selectinload(Attendance.subject))
+
+    if current_user.role == UserRole.STUDENT:
+        profile = current_user.student_profile
+        if profile is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                "No student profile is linked to this account")
+        stmt = stmt.where(Attendance.student_id == profile.student_id)
+    elif current_user.role in (UserRole.TEACHER, UserRole.FACULTY):
+        stmt = stmt.join(
+            StudentProfile, StudentProfile.student_id == Attendance.student_id
+        )
+        stmt = _department_scoped(stmt, current_user, StudentProfile.department)
+        if student_id is not None:
+            stmt = stmt.where(Attendance.student_id == student_id)
+    elif student_id is not None:
+        stmt = stmt.where(Attendance.student_id == student_id)
+
+    if subject_id is not None:
+        stmt = stmt.where(Attendance.subject_id == subject_id)
+    if date_from is not None:
+        stmt = stmt.where(Attendance.date >= date_from)
+    if date_to is not None:
+        stmt = stmt.where(Attendance.date <= date_to)
+    if attendance_status is not None:
+        stmt = stmt.where(Attendance.status == attendance_status)
+
+    return db.execute(
+        stmt.order_by(Attendance.date.desc(), Attendance.subject_id).limit(limit)
+    ).scalars().all()
+
+
