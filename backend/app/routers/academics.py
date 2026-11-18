@@ -1712,3 +1712,23 @@ def get_assignment(
     return assignment
 
 
+@router.post("/assignments", response_model=AssignmentResponse,
+             status_code=status.HTTP_201_CREATED, summary="Post an assignment (Teacher+)")
+def create_assignment(
+    payload: AssignmentCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    """Create an assignment against a subject the caller is allowed to write to."""
+    subject = _assert_can_edit_subject(db, payload.subject_id, current_user)
+    assignment = Assignment(**payload.model_dump())
+    db.add(assignment)
+    db.flush()
+    write_audit_log(db, current_user, "CREATE", "Assignment", assignment.assignment_id,
+                    f"{subject.code}: {payload.title}", request)
+    db.commit()
+    db.refresh(assignment)
+    return assignment
+
+
