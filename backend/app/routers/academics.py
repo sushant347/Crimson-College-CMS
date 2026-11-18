@@ -1260,3 +1260,71 @@ def update_attendance(
 # ═════════════════════════════════════════════════════════════════════════════
 #  4. RESULTS
 # ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "/results",
+    response_model=ResultResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Enter marks — created unpublished (Teacher+)",
+)
+def create_result(
+    payload: ResultCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    """
+    Record marks for one student, subject and exam type.
+
+    The row is always created with ``is_published = False``. A Teacher can enter
+    and correct marks freely, but they stay invisible to the student until a
+    Faculty member publishes them via ``PUT /academics/results/{id}/publish``.
+    That separation is the whole point of the flag, so this endpoint does not
+    accept a publish state from the client.
+
+    Re-posting the same triple updates the existing row instead of violating the
+    ``(student_id, subject_id, exam_type)`` unique constraint. Re-entering marks
+    also **revokes publication**, so a student can never see a stale figure.
+    """
+    _assert_can_edit_subject(db, payload.subject_id, current_user)
+
+    if db.get(StudentProfile, payload.student_id) is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"Student profile {payload.student_id} does not exist")
+    if payload.marks > payload.max_marks:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Marks ({payload.marks}) cannot exceed the maximum "
+                   f"({payload.max_marks})",
+        )
+
+    existing = db.execute(
+        select(Result).where(
+            Result.student_id == payload.student_id,
+            Result.subject_id == payload.subject_id,
+            Result.exam_type == payload.exam_type,
+        )
+    ).scalar_one_or_none()
+
+    if existing is not None:
+        existing.marks = payload.marks
+        existing.max_marks = payload.max_marks
+        existing.is_published = False       # a changed mark must be re-approved
+        existing.published_at = None
+        existing.published_by = None
+        result = existing
+        action = "UPDATE_MARKS"
+    else:
+        result = Result(**payload.model_dump(), is_published=False)
+        db.add(result)
+        action = "ENTER_MARKS"
+
+    write_audit_log(
+        db, current_user, action, "Result", payload.student_id,
+        f"subject={payload.subject_id} {payload.exam_type.value} "
+        f"{payload.marks}/{payload.max_marks}", request,
+    )
+    db.commit()
+    db.refresh(result)
+    return _with_percentage(result)
+
+
