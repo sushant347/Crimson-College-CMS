@@ -1328,3 +1328,63 @@ def create_result(
     return _with_percentage(result)
 
 
+@router.get("/results", response_model=List[ResultResponse], summary="List results")
+def list_results(
+    student_id: Optional[int] = Query(default=None, ge=1),
+    subject_id: Optional[int] = Query(default=None, ge=1),
+    exam_type: Optional[ExamType] = None,
+    published_only: Optional[bool] = Query(
+        default=None, description="Staff only: filter by publication state"
+    ),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=1000, ge=1, le=5000),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Students receive **only their own published** results — both conditions are
+    part of the SQL, so an unpublished mark is never loaded into memory for a
+    student request. Staff see everything and may filter by publication state.
+
+    ``skip``/``limit`` match the convention used by the other list endpoints.
+    The window matters here more than elsewhere: unfiltered, this table is the
+    largest the API serves (one row per student per subject per exam), and
+    returning all of it took about thirty seconds — long enough that the caller
+    reads it as a hang rather than a slow answer. The default of 1000 clears the
+    largest realistic filtered query, a whole subject's marks, by roughly double.
+    """
+    stmt = select(Result).options(selectinload(Result.subject))
+
+    if current_user.role == UserRole.STUDENT:
+        profile = current_user.student_profile
+        if profile is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                "No student profile is linked to this account")
+        stmt = stmt.where(
+            Result.student_id == profile.student_id,
+            Result.is_published.is_(True),
+        )
+    else:
+        if current_user.role in (UserRole.TEACHER, UserRole.FACULTY):
+            # Confined to their own department, the same as
+            # complaints.py/notices.py — not open to any student id a staff
+            # caller cares to ask for.
+            stmt = stmt.join(
+                StudentProfile, StudentProfile.student_id == Result.student_id
+            )
+            stmt = _department_scoped(stmt, current_user, StudentProfile.department)
+        if student_id is not None:
+            stmt = stmt.where(Result.student_id == student_id)
+        if published_only is not None:
+            stmt = stmt.where(Result.is_published.is_(published_only))
+
+    if subject_id is not None:
+        stmt = stmt.where(Result.subject_id == subject_id)
+    if exam_type is not None:
+        stmt = stmt.where(Result.exam_type == exam_type)
+
+    stmt = stmt.order_by(Result.created_at.desc()).offset(skip).limit(limit)
+    rows = db.execute(stmt).scalars().all()
+    return [_with_percentage(row) for row in rows]
+
+
