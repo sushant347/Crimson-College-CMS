@@ -1643,3 +1643,53 @@ def delete_result(
 # ═════════════════════════════════════════════════════════════════════════════
 #  5. ASSIGNMENTS
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get("/assignments", response_model=List[AssignmentResponse],
+            summary="List assignments, scoped to the caller's role")
+def list_assignments(
+    subject_id: Optional[int] = Query(default=None, ge=1),
+    upcoming_only: bool = Query(default=False, description="Hide anything already past due"),
+    due_before: Optional[date_type] = None,
+    limit: int = Query(default=200, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    * **Student** → assignments for the subjects they are enrolled in.
+    * **Teacher** → assignments for the subjects they teach.
+    * **Faculty / Admin** → everything.
+
+    Ordered by ``due_date`` ascending, which is the order the UI feed needs.
+    """
+    stmt = (
+        select(Assignment)
+        .join(Subject, Subject.subject_id == Assignment.subject_id)
+        .options(selectinload(Assignment.subject).selectinload(Subject.teacher))
+    )
+
+    if current_user.role == UserRole.STUDENT:
+        profile = current_user.student_profile
+        if profile is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND,
+                                "No student profile is linked to this account")
+        stmt = stmt.where(_enrolled_subject_filter(profile))
+    elif current_user.role == UserRole.TEACHER:
+        stmt = stmt.where(Subject.teacher_id == current_user.user_id)
+    elif current_user.role == UserRole.FACULTY:
+        # Faculty should see assignments for their department (or department-agnostic subjects).
+        if current_user.department:
+            stmt = stmt.where(
+                or_(Subject.department == current_user.department, Subject.department.is_(None))
+            )
+
+    if subject_id is not None:
+        stmt = stmt.where(Assignment.subject_id == subject_id)
+    if upcoming_only:
+        stmt = stmt.where(Assignment.due_date >= date_type.today())
+    if due_before is not None:
+        stmt = stmt.where(Assignment.due_date <= due_before)
+
+    return db.execute(
+        stmt.order_by(Assignment.due_date.asc(), Assignment.created_at.desc()).limit(limit)
+    ).scalars().all()
+
+
