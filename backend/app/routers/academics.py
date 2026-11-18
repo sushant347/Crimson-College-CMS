@@ -1586,3 +1586,41 @@ def publish_results_batch(
     )
 
 
+@router.put("/results/{result_id}", response_model=ResultResponse,
+            summary="Correct marks (Teacher+)")
+def update_result(
+    result_id: int,
+    payload: ResultUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    """
+    Amend marks. Any change retracts publication so the correction must be
+    re-approved by Faculty before students see it.
+    """
+    result = db.get(Result, result_id)
+    if result is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Result {result_id} does not exist")
+    _assert_can_edit_subject(db, result.subject_id, current_user)
+
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields supplied to update")
+
+    marks = changes.get("marks", result.marks)
+    max_marks = changes.get("max_marks", result.max_marks)
+    if marks > max_marks:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            f"Marks ({marks}) cannot exceed the maximum ({max_marks})")
+
+    for field, value in changes.items():
+        setattr(result, field, value)
+    result.is_published = False
+    result.published_at = None
+    result.published_by = None
+
+    db.commit()
+    db.refresh(result)
+    return _with_percentage(result)
+
+
