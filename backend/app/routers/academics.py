@@ -850,3 +850,118 @@ def delete_schedule(
 # ═════════════════════════════════════════════════════════════════════════════
 #  3. ATTENDANCE
 # ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "/attendance",
+    response_model=MessageResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Bulk insert/update attendance for one subject and date (Teacher+)",
+)
+def mark_attendance(
+    payload: AttendanceBulkCreate,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    """
+    Idempotent bulk upsert for a whole class.
+
+    Re-submitting the same subject and date **overwrites** the previous marks
+    rather than failing on the ``(student_id, subject_id, date)`` unique
+    constraint, so a teacher can correct a mistake through the same route they
+    used to create it.
+
+    Any student pushed below the attendance threshold by this submission gets a
+    warning email, dispatched as a background task so a slow mail server never
+    delays the response.
+    """
+    subject = _assert_can_edit_subject(db, payload.subject_id, current_user)
+
+    if not payload.records:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "At least one attendance record is required")
+    if payload.date > date_type.today():
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "Attendance cannot be marked for a future date")
+
+    submitted_ids = [item.student_id for item in payload.records]
+    if len(submitted_ids) != len(set(submitted_ids)):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                            "The submission contains duplicate student ids")
+
+    # Validate every id in one round trip instead of one query per student.
+    known_ids = set(
+        db.execute(
+            select(StudentProfile.student_id)
+            .where(StudentProfile.student_id.in_(submitted_ids))
+        ).scalars().all()
+    )
+    unknown = sorted(set(submitted_ids) - known_ids)
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown student id(s): {', '.join(map(str, unknown))}",
+        )
+
+    existing: Dict[int, Attendance] = {
+        row.student_id: row
+        for row in db.execute(
+            select(Attendance).where(
+                Attendance.subject_id == payload.subject_id,
+                Attendance.date == payload.date,
+                Attendance.student_id.in_(submitted_ids),
+            )
+        ).scalars().all()
+    }
+
+    created = updated = 0
+    newly_absent: List[int] = []
+    for item in payload.records:
+        row = existing.get(item.student_id)
+        if row is not None:
+            if row.status != item.status:
+                row.status = item.status
+                row.marked_by = current_user.user_id
+                updated += 1
+        else:
+            db.add(Attendance(
+                student_id=item.student_id,
+                subject_id=payload.subject_id,
+                date=payload.date,
+                status=item.status,
+                marked_by=current_user.user_id,
+            ))
+            created += 1
+        if item.status == AttendanceStatus.ABSENT:
+            newly_absent.append(item.student_id)
+
+    write_audit_log(
+        db, current_user, "MARK_ATTENDANCE", "Attendance", payload.subject_id,
+        f"{subject.code} {payload.date} created={created} updated={updated}", request,
+    )
+    db.commit()
+
+    # Threshold warnings, computed after the commit so the figures are final.
+    for student_id in newly_absent:
+        totals = db.execute(
+            select(func.count(Attendance.attendance_id), func.sum(PRESENT_CASE))
+            .where(
+                Attendance.student_id == student_id,
+                Attendance.subject_id == payload.subject_id,
+            )
+        ).one()
+        held, present = int(totals[0] or 0), int(totals[1] or 0)
+        percentage = _percent(present, held)
+        if held and percentage < settings.ATTENDANCE_THRESHOLD:
+            profile = db.get(StudentProfile, student_id)
+            if profile is not None and profile.user is not None:
+                background.add_task(
+                    notify_low_attendance, profile.user.email, subject.name, percentage
+                )
+
+    return MessageResponse(
+        detail=f"Attendance saved for {subject.code} on {payload.date} "
+               f"({created} new, {updated} updated)"
+    )
+
+
