@@ -1073,3 +1073,167 @@ def attendance_summary(
     return output
 
 
+@router.get(
+    "/attendance/student/{student_id}",
+    response_model=AttendanceTimeseries,
+    summary="Attendance shaped for categorical timeseries analysis",
+)
+def attendance_timeseries(
+    student_id: int,
+    date_from: Optional[date_type] = Query(default=None, description="Inclusive lower bound"),
+    date_to: Optional[date_type] = Query(default=None, description="Inclusive upper bound"),
+    subject_id: Optional[int] = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Attendance pre-aggregated into the four series the dashboard charts need.
+
+    ``by_date``      one point per class date across all subjects (line chart)
+    ``by_month``     semester trend, grouped by calendar month (line chart)
+    ``by_subject``   categorical breakdown, each carrying its own date series
+                     (grouped bar chart / per-subject sparkline)
+    ``status_split`` Present vs Absent totals (doughnut chart)
+
+    All three groupings are produced by ``GROUP BY`` in SQL rather than by
+    iterating rows in Python, so the response cost is independent of how many
+    individual marks exist. The composite indexes ``(student_id, subject_id)``
+    and ``(subject_id, date)`` declared on the model serve these queries.
+
+    Access: a Student may only request their own ``student_id``; staff may
+    request any.
+    """
+    profile = _resolve_student(db, student_id, current_user)
+    threshold = settings.ATTENDANCE_THRESHOLD
+
+    def scoped(stmt: Select) -> Select:
+        """Apply the shared student/date/subject filters to a select()."""
+        stmt = stmt.where(Attendance.student_id == profile.student_id)
+        if date_from is not None:
+            stmt = stmt.where(Attendance.date >= date_from)
+        if date_to is not None:
+            stmt = stmt.where(Attendance.date <= date_to)
+        if subject_id is not None:
+            stmt = stmt.where(Attendance.subject_id == subject_id)
+        return stmt
+
+    # ── Series 1: one point per date ─────────────────────────────────────────
+    by_date_rows = db.execute(
+        scoped(
+            select(
+                Attendance.date,
+                func.count(Attendance.attendance_id),
+                func.sum(PRESENT_CASE),
+                func.sum(ABSENT_CASE),
+            )
+        ).group_by(Attendance.date).order_by(Attendance.date)
+    ).all()
+
+    by_date = [
+        AttendanceDayPoint(
+            date=day, present=int(present or 0), absent=int(absent or 0),
+            total=int(total or 0), percentage=_percent(int(present or 0), int(total or 0)),
+        )
+        for day, total, present, absent in by_date_rows
+    ]
+
+    # ── Series 2: monthly trend ──────────────────────────────────────────────
+    # Grouped in Python from the already-fetched daily series: it is a handful of
+    # rows, and this keeps the query dialect-neutral (no DATE_FORMAT / strftime).
+    monthly: Dict[str, Dict[str, int]] = defaultdict(
+        lambda: {"present": 0, "absent": 0, "total": 0}
+    )
+    for point in by_date:
+        bucket = monthly[point.date.strftime("%Y-%m")]
+        bucket["present"] += point.present
+        bucket["absent"] += point.absent
+        bucket["total"] += point.total
+
+    by_month = [
+        AttendanceMonthPoint(
+            period=period, present=values["present"], absent=values["absent"],
+            total=values["total"], percentage=_percent(values["present"], values["total"]),
+        )
+        for period, values in sorted(monthly.items())
+    ]
+
+    # ── Series 3: categorical breakdown by subject ───────────────────────────
+    subject_rows = db.execute(
+        scoped(
+            select(
+                Subject.subject_id,
+                Subject.code,
+                Subject.name,
+                func.count(Attendance.attendance_id),
+                func.sum(PRESENT_CASE),
+                func.sum(ABSENT_CASE),
+            ).join(Subject, Subject.subject_id == Attendance.subject_id)
+        )
+        .group_by(Subject.subject_id, Subject.code, Subject.name)
+        .order_by(Subject.code)
+    ).all()
+
+    # Per-subject date points, fetched in one grouped query and then bucketed.
+    per_subject_points: Dict[int, List[AttendanceDayPoint]] = defaultdict(list)
+    for subj_id, day, total, present, absent in db.execute(
+        scoped(
+            select(
+                Attendance.subject_id,
+                Attendance.date,
+                func.count(Attendance.attendance_id),
+                func.sum(PRESENT_CASE),
+                func.sum(ABSENT_CASE),
+            )
+        ).group_by(Attendance.subject_id, Attendance.date)
+         .order_by(Attendance.subject_id, Attendance.date)
+    ).all():
+        per_subject_points[subj_id].append(AttendanceDayPoint(
+            date=day, present=int(present or 0), absent=int(absent or 0),
+            total=int(total or 0), percentage=_percent(int(present or 0), int(total or 0)),
+        ))
+
+    by_subject: List[SubjectAttendanceSeries] = []
+    for subj_id, code, name, held, present, absent in subject_rows:
+        held, present, absent = int(held or 0), int(present or 0), int(absent or 0)
+        percentage = _percent(present, held)
+        by_subject.append(SubjectAttendanceSeries(
+            subject_id=subj_id, subject_code=code, subject_name=name,
+            total_classes=held, attended=present, absent=absent,
+            percentage=percentage, below_threshold=percentage < threshold,
+            can_miss=classes_can_miss(present, held, threshold),
+            must_attend=classes_must_attend(present, held, threshold),
+            note=eligibility_note(present, held, threshold),
+            points=per_subject_points.get(subj_id, []),
+        ))
+
+    # ── Overall totals ───────────────────────────────────────────────────────
+    total_classes = sum(s.total_classes for s in by_subject)
+    total_present = sum(s.attended for s in by_subject)
+    total_absent = sum(s.absent for s in by_subject)
+    overall = _percent(total_present, total_classes)
+
+    return AttendanceTimeseries(
+        student_id=profile.student_id,
+        roll_no=profile.roll_no,
+        full_name=profile.full_name,
+        semester=profile.semester,
+        department=profile.department,
+        threshold=threshold,
+        date_from=by_date[0].date if by_date else date_from,
+        date_to=by_date[-1].date if by_date else date_to,
+        total_classes=total_classes,
+        total_present=total_present,
+        total_absent=total_absent,
+        overall_percentage=overall,
+        # Eligible only if no individual subject is below the threshold.
+        eligible=bool(by_subject) and all(not s.below_threshold for s in by_subject),
+        by_date=by_date,
+        by_month=by_month,
+        by_subject=by_subject,
+        status_split=[
+            CountByLabel(label="Present", value=float(total_present)),
+            CountByLabel(label="Absent", value=float(total_absent)),
+        ],
+    )
+
+
