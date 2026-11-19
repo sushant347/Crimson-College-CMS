@@ -74,3 +74,94 @@ def _count(db: Session, model, *conditions) -> int:
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get("/admin", response_model=AdminDashboard, summary="Admin dashboard")
+def admin_dashboard(
+    db: Session = Depends(get_db), current_user: User = Depends(require_admin_or_faculty)
+):
+    """
+    Campus-wide dashboard figures. Faculty is redirected to the same
+    department-scoped computation ``GET /analytics/faculty`` uses, rather than
+    handing back the unscoped totals this route was built for — the frontend
+    calls this route from a page reachable by both roles, so the scoping has
+    to happen here rather than relying on the caller to pick the right one.
+    """
+    if current_user.role == UserRole.FACULTY:
+        return faculty_dashboard(db, current_user)
+
+    complaints_by_status = [
+        CountByLabel(label=row[0], value=float(row[1]))
+        for row in db.execute(
+            select(Complaint.status, func.count(Complaint.complaint_id))
+            .group_by(Complaint.status)
+        ).all()
+    ]
+
+    complaints_by_category = [
+        CountByLabel(label=row[0], value=float(row[1]))
+        for row in db.execute(
+            select(Complaint.category, func.count(Complaint.complaint_id))
+            .group_by(Complaint.category)
+        ).all()
+    ]
+
+    attendance_by_subject = [
+        CountByLabel(
+            label=row[0],
+            value=round(float(row[1]) / float(row[2]) * 100, 2) if row[2] else 0.0,
+        )
+        for row in db.execute(
+            select(Subject.code, func.sum(PRESENT_CASE), func.count(Attendance.attendance_id))
+            .join(Attendance, Attendance.subject_id == Subject.subject_id)
+            .group_by(Subject.subject_id, Subject.code)
+            .order_by(Subject.code)
+        ).all()
+    ]
+
+    event_participation = [
+        CountByLabel(label=row[0], value=float(row[1] or 0))
+        for row in db.execute(
+            select(Event.title, func.count(EventRegistration.reg_id))
+            .outerjoin(EventRegistration, EventRegistration.event_id == Event.event_id)
+            .group_by(Event.event_id, Event.title)
+            .order_by(Event.event_date.desc())
+            .limit(8)
+        ).all()
+    ]
+
+    # Registrations over the last 6 months, for the trend line.
+    #
+    # Grouped in Python rather than with DATE_FORMAT / strftime: those are
+    # dialect-specific, and keeping the SQL neutral means the same query runs on
+    # MySQL in production and on SQLite in the test suite. The row count here is
+    # bounded by the 6-month window, so the cost is negligible.
+    six_months_ago = datetime.now() - timedelta(days=182)
+    monthly_registrations: dict[str, int] = defaultdict(int)
+    for (registered_at,) in db.execute(
+        select(EventRegistration.registered_at)
+        .where(EventRegistration.registered_at >= six_months_ago)
+    ).all():
+        if registered_at is not None:
+            monthly_registrations[registered_at.strftime("%Y-%m")] += 1
+
+    registrations_trend = [
+        CountByLabel(label=period, value=float(count))
+        for period, count in sorted(monthly_registrations.items())
+    ]
+
+    return AdminDashboard(
+        total_users=_count(db, User),
+        total_students=_count(db, User, User.role == UserRole.STUDENT),
+        total_teachers=_count(db, User, User.role == UserRole.TEACHER),
+        total_subjects=_count(db, Subject),
+        total_events=_count(db, Event),
+        open_complaints=_count(db, Complaint, Complaint.status != ComplaintStatus.RESOLVED),
+        resolved_complaints=_count(db, Complaint, Complaint.status == ComplaintStatus.RESOLVED),
+        lost_found_open=_count(db, LostFoundItem, LostFoundItem.status == ItemStatus.OPEN),
+        complaints_by_status=complaints_by_status,
+        complaints_by_category=complaints_by_category,
+        attendance_by_subject=attendance_by_subject,
+        event_participation=event_participation,
+        registrations_trend=registrations_trend,
+    )
+
+
