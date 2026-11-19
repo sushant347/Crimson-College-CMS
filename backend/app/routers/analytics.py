@@ -264,3 +264,59 @@ def faculty_dashboard(db: Session = Depends(get_db), user: User = Depends(requir
     )
 
 
+@router.get("/student", response_model=StudentDashboard, summary="Student dashboard")
+def student_dashboard(
+    db: Session = Depends(get_db),
+    profile: StudentProfile = Depends(get_current_student_profile),
+):
+    rows = db.execute(
+        select(Subject.code, func.sum(PRESENT_CASE), func.count(Attendance.attendance_id))
+        .join(Attendance, Attendance.subject_id == Subject.subject_id)
+        .where(Attendance.student_id == profile.student_id)
+        .group_by(Subject.subject_id, Subject.code)
+        .order_by(Subject.code)
+    ).all()
+
+    attendance_by_subject: List[CountByLabel] = []
+    total_held = total_present = below = 0
+    for code, present, held in rows:
+        present, held = int(present or 0), int(held or 0)
+        pct = round(present / held * 100, 2) if held else 0.0
+        attendance_by_subject.append(CountByLabel(label=code, value=pct))
+        total_held += held
+        total_present += present
+        if pct < settings.ATTENDANCE_THRESHOLD:
+            below += 1
+
+    marks_by_subject = [
+        CountByLabel(label=row[0], value=round(float(row[1] or 0), 2))
+        for row in db.execute(
+            select(Subject.code, func.avg(Result.marks))
+            .join(Result, Result.subject_id == Subject.subject_id)
+            .where(Result.student_id == profile.student_id, Result.is_published.is_(True))
+            .group_by(Subject.subject_id, Subject.code)
+            .order_by(Subject.code)
+        ).all()
+    ]
+
+    return StudentDashboard(
+        full_name=profile.full_name,
+        roll_no=profile.roll_no,
+        semester=profile.semester,
+        department=profile.department,
+        overall_attendance=round(total_present / total_held * 100, 2) if total_held else 0.0,
+        subjects_below_threshold=below,
+        pending_assignments=int(db.execute(
+            select(func.count(Assignment.assignment_id))
+            .join(Subject, Subject.subject_id == Assignment.subject_id)
+            .where(Subject.semester == profile.semester, Assignment.due_date >= date.today())
+        ).scalar_one() or 0),
+        open_complaints=_count(db, Complaint,
+                               Complaint.student_id == profile.student_id,
+                               Complaint.status != ComplaintStatus.RESOLVED),
+        upcoming_events=_count(db, Event, Event.event_date >= datetime.now()),
+        attendance_by_subject=attendance_by_subject,
+        marks_by_subject=marks_by_subject,
+    )
+
+
