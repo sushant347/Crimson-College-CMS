@@ -66,3 +66,63 @@ def _apply_filters(
     return stmt
 
 
+@router.get(
+    "/audit-logs",
+    response_model=AuditLogPage,
+    summary="Paginated audit trail, newest first (Admin)",
+)
+def list_audit_logs(
+    user_id: Optional[int] = Query(default=None, ge=1),
+    action: Optional[str] = Query(default=None, max_length=80),
+    entity: Optional[str] = Query(default=None, max_length=60),
+    method: Optional[str] = Query(default=None, max_length=10),
+    date_from: Optional[date] = None,
+    date_to: Optional[date] = None,
+    failures_only: bool = Query(default=False, description="Only 4xx/5xx outcomes"),
+    search: Optional[str] = Query(default=None, max_length=100),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """
+    Page through the audit trail, most recent first.
+
+    The total is a separate ``COUNT`` over the same filters rather than
+    ``len(items)``, because the page is capped — without it the UI cannot tell
+    whether 50 rows means "50 entries" or "the first 50 of 12,000".
+
+    Ordering is ``timestamp DESC, log_id DESC``. The second key matters: entries
+    written in the same second would otherwise come back in an unstable order,
+    and a row could appear on two consecutive pages while another was skipped.
+    """
+    base = select(AuditLog)
+    filtered = _apply_filters(
+        base, user_id, action, entity, method, date_from, date_to, failures_only, search
+    )
+
+    total = int(db.execute(
+        _apply_filters(
+            select(func.count(AuditLog.log_id)), user_id, action, entity, method,
+            date_from, date_to, failures_only, search,
+        )
+    ).scalar_one() or 0)
+
+    items = db.execute(
+        filtered
+        .options(selectinload(AuditLog.user))
+        .order_by(AuditLog.timestamp.desc(), AuditLog.log_id.desc())
+        .offset(offset)
+        .limit(limit)
+    ).scalars().all()
+
+    return AuditLogPage(
+        total=total,
+        limit=limit,
+        offset=offset,
+        returned=len(items),
+        has_more=offset + len(items) < total,
+        items=[AuditLogResponse.model_validate(row) for row in items],
+    )
+
+
