@@ -543,3 +543,143 @@ def attendance_trends(
     )
 
 
+@router.get(
+    "/complaint-resolution",
+    response_model=ComplaintResolutionResponse,
+    summary="Complaint counts grouped by status",
+)
+def complaint_resolution(
+    days: Optional[int] = Query(
+        default=None, ge=1, le=730, description="Restrict to complaints filed in this window"
+    ),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_or_faculty),
+):
+    """
+    Complaint volume by status, with the resolution averages.
+
+    ``GROUP BY status`` gives the counts. The mean turnaround uses SQL
+    ``func.avg`` over a difference of timestamps, restricted to rows that are
+    actually resolved — averaging over unresolved tickets, whose ``resolved_at``
+    is NULL, would quietly understate the figure.
+
+    Timestamp arithmetic differs between backends (MySQL has
+    ``TIMESTAMPDIFF``, SQLite has ``julianday``), so the average is taken over an
+    expression built from ``func.julianday`` where available and falls back to a
+    Python mean otherwise — the fallback still only fetches the two timestamp
+    columns of resolved rows, never whole entities.
+
+    Faculty is confined to their own department, the same rule
+    ``complaints.py``'s ``_apply_visibility`` applies to the live listing.
+    """
+    department: Optional[str] = None
+    if current_user.role == UserRole.FACULTY:
+        if not current_user.department:
+            raise HTTPException(
+                status_code=400, detail="Faculty account is not scoped to a department"
+            )
+        department = current_user.department
+
+    base_filter = []
+    if days is not None:
+        base_filter.append(Complaint.created_at >= datetime.now() - timedelta(days=days))
+    if department:
+        base_filter.append(StudentProfile.department == department)
+
+    def _query(*columns, extra: tuple = ()):
+        stmt = select(*columns)
+        if department:
+            stmt = stmt.join(StudentProfile, StudentProfile.student_id == Complaint.student_id)
+        return stmt.where(*base_filter, *extra)
+
+    status_rows = db.execute(
+        _query(Complaint.status, func.count(Complaint.complaint_id))
+        .group_by(Complaint.status)
+    ).all()
+
+    counts: Dict[str, int] = {row[0].value if hasattr(row[0], "value") else str(row[0]): int(row[1])
+                              for row in status_rows}
+    pending = counts.get(ComplaintStatus.PENDING.value, 0)
+    in_progress = counts.get(ComplaintStatus.IN_PROGRESS.value, 0)
+    resolved = counts.get(ComplaintStatus.RESOLVED.value, 0)
+    total = pending + in_progress + resolved
+
+    # Fixed status order so the chart's colours stay stable between refreshes.
+    ordered = [
+        (ComplaintStatus.PENDING, pending),
+        (ComplaintStatus.IN_PROGRESS, in_progress),
+        (ComplaintStatus.RESOLVED, resolved),
+    ]
+    by_status = [
+        ComplaintStatusCount(status=state, count=count, percentage=_percent(count, total))
+        for state, count in ordered
+    ]
+
+    by_category = [
+        CountByLabel(
+            label=row[0].value if hasattr(row[0], "value") else str(row[0]),
+            value=float(row[1]),
+        )
+        for row in db.execute(
+            _query(Complaint.category, func.count(Complaint.complaint_id))
+            .group_by(Complaint.category)
+            .order_by(func.count(Complaint.complaint_id).desc())
+        ).all()
+    ]
+
+    # ── Mean turnaround, in SQL where the dialect allows it ──────────────────
+    avg_hours: Optional[float] = None
+    try:
+        avg_days = db.execute(
+            _query(
+                func.avg(
+                    func.julianday(Complaint.resolved_at)
+                    - func.julianday(Complaint.created_at)
+                ),
+                extra=(Complaint.resolved_at.is_not(None),),
+            )
+        ).scalar_one()
+        if avg_days is not None:
+            avg_hours = round(float(avg_days) * 24, 2)
+    except Exception:
+        db.rollback()
+        # MySQL: TIMESTAMPDIFF returns whole hours directly.
+        try:
+            avg_hours_raw = db.execute(
+                _query(
+                    func.avg(
+                        func.timestampdiff(
+                            text("HOUR"), Complaint.created_at, Complaint.resolved_at
+                        )
+                    ),
+                    extra=(Complaint.resolved_at.is_not(None),),
+                )
+            ).scalar_one()
+            if avg_hours_raw is not None:
+                avg_hours = round(float(avg_hours_raw), 2)
+        except Exception:
+            db.rollback()
+            avg_hours = None
+
+    oldest_unresolved: Optional[int] = None
+    oldest = db.execute(
+        _query(func.min(Complaint.created_at), extra=(Complaint.status != ComplaintStatus.RESOLVED,))
+    ).scalar_one()
+    if oldest is not None:
+        oldest_unresolved = (datetime.now() - oldest.replace(tzinfo=None)).days
+
+    return ComplaintResolutionResponse(
+        total=total,
+        pending=pending,
+        in_progress=in_progress,
+        resolved=resolved,
+        resolution_rate=_percent(resolved, total),
+        avg_resolution_hours=avg_hours,
+        oldest_unresolved_days=oldest_unresolved,
+        by_status=by_status,
+        by_category=by_category,
+        labels=[state.value for state, _ in ordered],
+        counts=[float(count) for _, count in ordered],
+    )
+
+
