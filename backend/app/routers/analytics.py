@@ -683,3 +683,86 @@ def complaint_resolution(
     )
 
 
+@router.get(
+    "/event-participation",
+    response_model=EventParticipationResponse,
+    summary="Registrations versus actual check-ins per event",
+)
+def event_participation(
+    limit: int = Query(default=12, ge=1, le=60, description="Most recent events"),
+    past_only: bool = Query(
+        default=False, description="Only events that have already happened"
+    ),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin_or_faculty),
+):
+    """
+    The gap between who signed up and who turned up.
+
+    A single ``LEFT OUTER JOIN`` with ``GROUP BY event_id`` produces both counts
+    at once: ``func.count`` over the registration id for sign-ups, and
+    ``func.sum`` over a ``CASE`` on ``checked_in`` for arrivals. The join is an
+    outer join so an event with zero registrations still appears with a zero
+    rather than dropping off the chart — a 0% turnout is a finding, not a gap in
+    the data.
+    """
+    checked_in_case = case((EventRegistration.checked_in.is_(True), 1), else_=0)
+
+    stmt = (
+        select(
+            Event.event_id,
+            Event.title,
+            Event.event_date,
+            Event.capacity,
+            func.count(EventRegistration.reg_id).label("registrations"),
+            func.sum(checked_in_case).label("checked_in"),
+        )
+        .outerjoin(EventRegistration, EventRegistration.event_id == Event.event_id)
+        .group_by(Event.event_id, Event.title, Event.event_date, Event.capacity)
+        .order_by(Event.event_date.desc())
+        .limit(limit)
+    )
+    if past_only:
+        stmt = stmt.where(Event.event_date < datetime.now())
+
+    rows = db.execute(stmt).all()
+
+    by_event: List[EventParticipationRow] = []
+    for event_id, title, event_date, capacity, registrations, checked_in in rows:
+        registrations = int(registrations or 0)
+        checked_in = int(checked_in or 0)
+        by_event.append(EventParticipationRow(
+            event_id=event_id,
+            title=title,
+            event_date=event_date,
+            capacity=capacity,
+            registrations=registrations,
+            checked_in=checked_in,
+            no_show=max(registrations - checked_in, 0),
+            fill_rate=_percent(registrations, capacity),
+            attendance_rate=_percent(checked_in, registrations),
+        ))
+
+    # Oldest-first on the chart axis, which reads more naturally than the
+    # newest-first ordering used to pick the rows.
+    by_event.reverse()
+
+    total_capacity = sum(row.capacity for row in by_event)
+    total_registrations = sum(row.registrations for row in by_event)
+    total_checked_in = sum(row.checked_in for row in by_event)
+
+    return EventParticipationResponse(
+        total_events=len(by_event),
+        total_capacity=total_capacity,
+        total_registrations=total_registrations,
+        total_checked_in=total_checked_in,
+        total_no_show=max(total_registrations - total_checked_in, 0),
+        overall_fill_rate=_percent(total_registrations, total_capacity),
+        overall_attendance_rate=_percent(total_checked_in, total_registrations),
+        labels=[row.title for row in by_event],
+        registrations_series=[float(row.registrations) for row in by_event],
+        checked_in_series=[float(row.checked_in) for row in by_event],
+        by_event=by_event,
+    )
+
+
