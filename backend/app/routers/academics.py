@@ -1756,3 +1756,18 @@ def update_assignment(
     return assignment
 
 
+@router.delete("/assignments/{assignment_id}", response_model=MessageResponse,
+               summary="Delete an assignment (Teacher+)")
+def delete_assignment(
+    assignment_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    assignment = db.get(Assignment, assignment_id)
+    if assignment is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND,
+                            f"Assignment {assignment_id} does not exist")
+    _assert_can_edit_subject(db, assignment.subject_id, current_user)
+    db.delete(assignment)
+    db.commit()
+    return MessageResponse(detail="Assignment deleted")
