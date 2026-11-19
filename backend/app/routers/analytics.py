@@ -386,3 +386,160 @@ def teacher_dashboard(db: Session = Depends(get_db), user: User = Depends(requir
 #  (status, created_at) on `complaints`, and (event_id, checked_in) on
 #  `event_registrations`.
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get(
+    "/attendance-trends",
+    response_model=AttendanceTrendResponse,
+    summary="Attendance timeseries grouped by date and subject",
+)
+def attendance_trends(
+    days: int = Query(default=30, ge=1, le=365, description="Rolling window length"),
+    subject_id: Optional[int] = Query(default=None, ge=1),
+    department: Optional[str] = Query(default=None, max_length=80),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_or_faculty),
+):
+    """
+    Present-versus-absent percentages over the last `days`, grouped two ways.
+
+    Two ``GROUP BY`` queries do all the work:
+
+    * ``GROUP BY date`` — the campus-wide daily line.
+    * ``GROUP BY subject_id, date`` — one line per subject.
+
+    Both aggregate with ``func.count`` for the denominator and ``func.sum`` over
+    a portable ``CASE`` expression for the present/absent split, so no
+    attendance row is ever transferred to the application. The shared `labels`
+    axis is the sorted union of dates that actually have data, and every series
+    is padded to align with it index-for-index — a subject with no class on a
+    given day gets a zero-total point rather than being silently shorter, which
+    would misalign the chart.
+
+    Faculty is confined to their own department — omitting ``department``
+    defaults to it, and asking for a different one is refused — the same rule
+    ``notices.py`` applies to publishing.
+    """
+    if current_user.role == UserRole.FACULTY:
+        if not current_user.department:
+            raise HTTPException(
+                status_code=400, detail="Faculty account is not scoped to a department"
+            )
+        if department is not None and department != current_user.department:
+            raise HTTPException(
+                status_code=403,
+                detail=f"You may only view your own department ({current_user.department})",
+            )
+        department = current_user.department
+
+    window_start = date.today() - timedelta(days=days - 1)
+
+    def scoped(stmt):
+        stmt = stmt.where(Attendance.date >= window_start)
+        if subject_id is not None:
+            stmt = stmt.where(Attendance.subject_id == subject_id)
+        if department:
+            stmt = stmt.join(
+                StudentProfile, StudentProfile.student_id == Attendance.student_id
+            ).where(StudentProfile.department == department)
+        return stmt
+
+    # ── Campus-wide daily aggregate ──────────────────────────────────────────
+    overall_rows = db.execute(
+        scoped(
+            select(
+                Attendance.date,
+                func.count(Attendance.attendance_id).label("total"),
+                func.sum(PRESENT_CASE).label("present"),
+            )
+        ).group_by(Attendance.date).order_by(Attendance.date)
+    ).all()
+
+    labels = [row[0].isoformat() for row in overall_rows]
+    label_index = {label: position for position, label in enumerate(labels)}
+
+    overall: List[AttendanceTrendPoint] = []
+    total_records = total_present = 0
+    for day, total, present in overall_rows:
+        total, present = int(total or 0), int(present or 0)
+        absent = total - present
+        total_records += total
+        total_present += present
+        overall.append(AttendanceTrendPoint(
+            date=day, present=present, absent=absent, total=total,
+            present_percentage=_percent(present, total),
+            absent_percentage=_percent(absent, total),
+        ))
+
+    # ── Per-subject aggregate over the same axis ─────────────────────────────
+    subject_rows = db.execute(
+        scoped(
+            select(
+                Subject.subject_id,
+                Subject.code,
+                Subject.name,
+                Attendance.date,
+                func.count(Attendance.attendance_id),
+                func.sum(PRESENT_CASE),
+            ).join(Subject, Subject.subject_id == Attendance.subject_id)
+        )
+        .group_by(Subject.subject_id, Subject.code, Subject.name, Attendance.date)
+        .order_by(Subject.code, Attendance.date)
+    ).all()
+
+    # Bucket into per-subject series, pre-padded so all series share the axis.
+    buckets: Dict[int, Dict] = {}
+    for subj_id, code, name, day, total, present in subject_rows:
+        bucket = buckets.setdefault(subj_id, {
+            "code": code,
+            "name": name,
+            "points": [
+                AttendanceTrendPoint(
+                    date=date.fromisoformat(label), present=0, absent=0, total=0,
+                    present_percentage=0.0, absent_percentage=0.0,
+                )
+                for label in labels
+            ],
+            "total": 0,
+            "present": 0,
+        })
+        total, present = int(total or 0), int(present or 0)
+        absent = total - present
+        position = label_index.get(day.isoformat())
+        if position is not None:
+            bucket["points"][position] = AttendanceTrendPoint(
+                date=day, present=present, absent=absent, total=total,
+                present_percentage=_percent(present, total),
+                absent_percentage=_percent(absent, total),
+            )
+        bucket["total"] += total
+        bucket["present"] += present
+
+    by_subject = [
+        SubjectTrendSeries(
+            subject_id=subj_id,
+            subject_code=bucket["code"],
+            subject_name=bucket["name"],
+            total=bucket["total"],
+            present=bucket["present"],
+            absent=bucket["total"] - bucket["present"],
+            present_percentage=_percent(bucket["present"], bucket["total"]),
+            points=bucket["points"],
+        )
+        for subj_id, bucket in sorted(buckets.items(), key=lambda kv: kv[1]["code"])
+    ]
+
+    total_absent = total_records - total_present
+    return AttendanceTrendResponse(
+        days=days,
+        date_from=window_start,
+        date_to=date.today(),
+        total_records=total_records,
+        total_present=total_present,
+        total_absent=total_absent,
+        present_percentage=_percent(total_present, total_records),
+        absent_percentage=_percent(total_absent, total_records),
+        labels=labels,
+        overall=overall,
+        by_subject=by_subject,
+    )
+
+
