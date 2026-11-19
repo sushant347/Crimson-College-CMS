@@ -320,3 +320,69 @@ def student_dashboard(
     )
 
 
+@router.get("/teacher", response_model=TeacherDashboard, summary="Teacher dashboard")
+def teacher_dashboard(db: Session = Depends(get_db), user: User = Depends(require_staff)):
+    subject_ids = [
+        row[0] for row in db.execute(
+            select(Subject.subject_id).where(Subject.teacher_id == user.user_id)
+        ).all()
+    ]
+
+    attendance_by_subject: List[CountByLabel] = []
+    if subject_ids:
+        for code, present, held in db.execute(
+            select(Subject.code, func.sum(PRESENT_CASE), func.count(Attendance.attendance_id))
+            .join(Attendance, Attendance.subject_id == Subject.subject_id)
+            .where(Subject.subject_id.in_(subject_ids))
+            .group_by(Subject.subject_id, Subject.code)
+        ).all():
+            held = int(held or 0)
+            attendance_by_subject.append(CountByLabel(
+                label=code,
+                value=round(int(present or 0) / held * 100, 2) if held else 0.0,
+            ))
+
+    semesters = [
+        row[0] for row in db.execute(
+            select(Subject.semester).where(Subject.teacher_id == user.user_id).distinct()
+        ).all()
+    ]
+
+    return TeacherDashboard(
+        total_subjects=len(subject_ids),
+        total_students=int(db.execute(
+            select(func.count(StudentProfile.student_id))
+            .where(StudentProfile.semester.in_(semesters or [-1]))
+        ).scalar_one() or 0),
+        assignments_posted=int(db.execute(
+            select(func.count(Assignment.assignment_id))
+            .where(Assignment.subject_id.in_(subject_ids or [-1]))
+        ).scalar_one() or 0),
+        classes_marked_today=int(db.execute(
+            select(func.count(func.distinct(Attendance.subject_id)))
+            .where(Attendance.subject_id.in_(subject_ids or [-1]),
+                   Attendance.date == date.today())
+        ).scalar_one() or 0),
+        attendance_by_subject=attendance_by_subject,
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  AUDIT TRAIL
+# ═════════════════════════════════════════════════════════════════════════════
+# NOTE: the audit trail moved to GET /api/admin/audit-logs (routers/audit.py).
+# It is Admin-only and paginated; keeping a second, weaker copy here would have
+# meant two endpoints disagreeing about who may read the trail.
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  CHART-READY AGGREGATIONS
+#
+#  Everything below is computed by the database. No endpoint loads a table into
+#  Python and counts it: each figure comes from func.count / func.sum / func.avg
+#  under a GROUP BY, so response time is governed by the indexes rather than by
+#  the row count. The composite indexes that serve these queries are
+#  (subject_id, date) and (status, date) on `attendance`,
+#  (status, created_at) on `complaints`, and (event_id, checked_in) on
+#  `event_registrations`.
+# ═════════════════════════════════════════════════════════════════════════════
