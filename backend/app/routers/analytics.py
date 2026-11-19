@@ -66,3 +66,11 @@ def _percent(part: int | float, whole: int | float) -> float:
     return round(part / whole * 100, 2) if whole else 0.0
 
 
+def _count(db: Session, model, *conditions) -> int:
+    stmt = select(func.count()).select_from(model)
+    for condition in conditions:
+        stmt = stmt.where(condition)
+    return int(db.execute(stmt).scalar_one() or 0)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
