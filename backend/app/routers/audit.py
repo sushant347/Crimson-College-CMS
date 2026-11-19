@@ -126,3 +126,63 @@ def list_audit_logs(
     )
 
 
+@router.get("/audit-logs/stats", response_model=AuditStats,
+            summary="Audit trail summary (Admin)")
+def audit_stats(
+    days: int = Query(default=7, ge=1, le=90),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """Aggregate counts for the dashboard header, all computed by SQL."""
+    now = datetime.now()
+    today_start = datetime.combine(now.date(), datetime.min.time())
+    window_start = now - timedelta(days=days)
+
+    def count(*conditions) -> int:
+        stmt = select(func.count(AuditLog.log_id))
+        for condition in conditions:
+            stmt = stmt.where(condition)
+        return int(db.execute(stmt).scalar_one() or 0)
+
+    by_action = [
+        CountByLabel(label=str(row[0]), value=float(row[1]))
+        for row in db.execute(
+            select(AuditLog.action, func.count(AuditLog.log_id))
+            .group_by(AuditLog.action)
+            .order_by(func.count(AuditLog.log_id).desc())
+            .limit(12)
+        ).all()
+    ]
+    by_entity = [
+        CountByLabel(label=str(row[0]), value=float(row[1]))
+        for row in db.execute(
+            select(AuditLog.entity, func.count(AuditLog.log_id))
+            .group_by(AuditLog.entity)
+            .order_by(func.count(AuditLog.log_id).desc())
+            .limit(12)
+        ).all()
+    ]
+
+    successes = count(AuditLog.status_code < 400)
+    failures = count(AuditLog.status_code >= 400)
+    unknown = count(AuditLog.status_code.is_(None))
+
+    return AuditStats(
+        total_entries=count(),
+        entries_today=count(AuditLog.timestamp >= today_start),
+        entries_last_7_days=count(AuditLog.timestamp >= window_start),
+        distinct_actors=int(db.execute(
+            select(func.count(func.distinct(AuditLog.user_id)))
+            .where(AuditLog.user_id.is_not(None))
+        ).scalar_one() or 0),
+        failed_actions=failures,
+        by_action=by_action,
+        by_entity=by_entity,
+        by_status_class=[
+            CountByLabel(label="Succeeded", value=float(successes)),
+            CountByLabel(label="Rejected", value=float(failures)),
+            CountByLabel(label="Unrecorded", value=float(unknown)),
+        ],
+    )
+
+
