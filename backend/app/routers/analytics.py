@@ -792,3 +792,103 @@ def system_summary(
     return build_system_summary(db)
 
 
+def build_system_summary(db: Session, department: Optional[str] = None) -> SystemSummary:
+    """
+    Compute the system-wide totals, optionally scoped to one department.
+
+    Extracted as a plain function, not a route, so the PDF generator can call it
+    directly instead of issuing an HTTP request to itself. ``department`` is
+    used only by the Faculty-facing analytics route — the Admin dashboard and
+    the PDF report call this unscoped.
+
+    Events and Lost & Found have no department of their own — matching
+    ``faculty_dashboard``'s existing choice to leave those fields empty for
+    Faculty rather than leak the campus-wide figure — so a department-scoped
+    summary reports zero for them instead of the whole campus's numbers.
+    """
+    attendance_stmt = select(func.count(Attendance.attendance_id), func.sum(PRESENT_CASE))
+    if department:
+        attendance_stmt = attendance_stmt.join(
+            Subject, Subject.subject_id == Attendance.subject_id
+        ).where(Subject.department == department)
+    attendance_totals = db.execute(attendance_stmt).one()
+    attendance_records = int(attendance_totals[0] or 0)
+    attendance_present = int(attendance_totals[1] or 0)
+
+    if not department:
+        return SystemSummary(
+            generated_at=datetime.now(),
+            total_users=_count(db, User),
+            total_students=_count(db, User, User.role == UserRole.STUDENT),
+            total_teachers=_count(db, User, User.role == UserRole.TEACHER),
+            total_faculty=_count(db, User, User.role == UserRole.FACULTY),
+            total_admins=_count(db, User, User.role == UserRole.ADMIN),
+            active_users=_count(db, User, User.is_active.is_(True)),
+            inactive_users=_count(db, User, User.is_active.is_(False)),
+            total_subjects=_count(db, Subject),
+            total_assignments=_count(db, Assignment),
+            total_complaints=_count(db, Complaint),
+            unresolved_complaints=_count(db, Complaint, Complaint.status != ComplaintStatus.RESOLVED),
+            resolved_complaints=_count(db, Complaint, Complaint.status == ComplaintStatus.RESOLVED),
+            average_attendance=_percent(attendance_present, attendance_records),
+            attendance_records=attendance_records,
+            total_events=_count(db, Event),
+            total_registrations=_count(db, EventRegistration),
+            total_checked_in=_count(db, EventRegistration, EventRegistration.checked_in.is_(True)),
+            lost_found_open=_count(db, LostFoundItem, LostFoundItem.status == ItemStatus.OPEN),
+            lost_found_returned=_count(db, LostFoundItem, LostFoundItem.status == ItemStatus.RETURNED),
+            published_results=_count(db, Result, Result.is_published.is_(True)),
+            pending_results=_count(db, Result, Result.is_published.is_(False)),
+        )
+
+    # ── Department-scoped path (Faculty) ─────────────────────────────────────
+    is_dept_student = and_(
+        User.role == UserRole.STUDENT,
+        User.student_profile.has(StudentProfile.department == department),
+    )
+    is_dept_staff = and_(
+        User.role.in_([UserRole.TEACHER, UserRole.FACULTY]), User.department == department,
+    )
+    in_department = or_(is_dept_student, is_dept_staff)
+
+    def _subject_joined_count(model, subject_fk, *conditions) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(model)
+            .join(Subject, Subject.subject_id == subject_fk)
+            .where(Subject.department == department, *conditions)
+        )
+        return int(db.execute(stmt).scalar_one() or 0)
+
+    def _complaint_count(*conditions) -> int:
+        stmt = (
+            select(func.count(Complaint.complaint_id))
+            .join(StudentProfile, StudentProfile.student_id == Complaint.student_id)
+            .where(StudentProfile.department == department, *conditions)
+        )
+        return int(db.execute(stmt).scalar_one() or 0)
+
+    return SystemSummary(
+        generated_at=datetime.now(),
+        total_users=_count(db, User, in_department),
+        total_students=_count(db, StudentProfile, StudentProfile.department == department),
+        total_teachers=_count(db, User, User.role == UserRole.TEACHER, User.department == department),
+        total_faculty=_count(db, User, User.role == UserRole.FACULTY, User.department == department),
+        total_admins=0,   # no admin belongs to any department
+        active_users=_count(db, User, in_department, User.is_active.is_(True)),
+        inactive_users=_count(db, User, in_department, User.is_active.is_(False)),
+        total_subjects=_count(db, Subject, Subject.department == department),
+        total_assignments=_subject_joined_count(Assignment, Assignment.subject_id),
+        total_complaints=_complaint_count(),
+        unresolved_complaints=_complaint_count(Complaint.status != ComplaintStatus.RESOLVED),
+        resolved_complaints=_complaint_count(Complaint.status == ComplaintStatus.RESOLVED),
+        average_attendance=_percent(attendance_present, attendance_records),
+        attendance_records=attendance_records,
+        total_events=0,          # events are campus-wide, not a department resource
+        total_registrations=0,
+        total_checked_in=0,
+        lost_found_open=0,       # likewise Lost & Found
+        lost_found_returned=0,
+        published_results=_subject_joined_count(Result, Result.subject_id, Result.is_published.is_(True)),
+        pending_results=_subject_joined_count(Result, Result.subject_id, Result.is_published.is_(False)),
+    )
