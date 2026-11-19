@@ -766,3 +766,29 @@ def event_participation(
     )
 
 
+@router.get(
+    "/system-summary",
+    response_model=SystemSummary,
+    summary="Headline totals across every module (Faculty / Admin)",
+)
+def system_summary(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_or_faculty),
+):
+    """
+    Every headline figure in one payload, each from its own SQL aggregate.
+
+    Shared with the PDF report in ``routers/reports.py`` so the document and the
+    dashboard can never quote different numbers for the same thing. Faculty is
+    confined to their own department, the same rule complaints.py/notices.py
+    apply — the Admin dashboard and the PDF report call this unscoped.
+    """
+    if current_user.role == UserRole.FACULTY:
+        if not current_user.department:
+            raise HTTPException(
+                status_code=400, detail="Faculty account is not scoped to a department"
+            )
+        return build_system_summary(db, department=current_user.department)
+    return build_system_summary(db)
+
+
