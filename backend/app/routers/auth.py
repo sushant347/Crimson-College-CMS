@@ -419,3 +419,83 @@ def forgot_password(
     return generic
 
 
+@router.post(
+    "/reset-password",
+    response_model=MessageResponse,
+    summary="Redeem a reset link and set a new password",
+)
+def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """
+    Set a new password using a reset permit.
+
+    The token is looked up **by digest** — the plaintext is hashed and compared,
+    never stored, so this works without the server ever having held it.
+
+    Four things happen on success, and all four matter:
+
+    1. The password is replaced.
+    2. This permit is marked used, so the link cannot be replayed.
+    3. **Every other permit for the account is invalidated**, so a second link
+       sitting in the mailbox from an earlier request is now dead.
+    4. ``token_version`` is bumped, signing out every existing session — because
+       if this reset was prompted by a compromise, the attacker's session must
+       end here.
+    """
+    digest = hash_reset_token(payload.token.strip())
+
+    permit = db.execute(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == digest)
+    ).scalar_one_or_none()
+
+    # One message for every failure mode — expired, used, or never existed.
+    # Distinguishing them would tell an attacker whether a guessed token was
+    # ever real.
+    invalid = HTTPException(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        detail="This reset link is invalid or has expired. Please request a new one.",
+    )
+
+    if permit is None or permit.is_spent:
+        raise invalid
+
+    user = db.get(User, permit.user_id)
+    if user is None or not user.is_active:
+        raise invalid
+
+    if verify_password(payload.new_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The new password must be different from your current one",
+        )
+
+    user.password_hash = hash_password(payload.new_password)
+    user.token_version += 1          # every existing session ends here
+    permit.used_at = clock_now()
+
+    # Invalidate any other outstanding link for this account.
+    for other in db.execute(
+        select(PasswordResetToken).where(
+            PasswordResetToken.user_id == user.user_id,
+            PasswordResetToken.used_at.is_(None),
+        )
+    ).scalars().all():
+        other.used_at = clock_now()
+
+    write_audit_log(db, user, "PASSWORD_RESET_COMPLETED", "User",
+                    user.user_id, "all sessions revoked", request)
+    db.commit()
+
+    background.add_task(
+        notify_password_changed, user.email,
+        clock_now().strftime("%d %b %Y at %H:%M"),
+    )
+    return MessageResponse(
+        detail="Your password has been reset. You can now sign in with it."
+    )
+
+
