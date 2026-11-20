@@ -207,3 +207,37 @@ def list_entities(db: Session = Depends(get_db), _: User = Depends(require_admin
     ]
 
 
+@router.get("/retention", summary="Table growth and retention policy (Admin)")
+def retention_status(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """
+    Report how large the growing tables are and what the policy would remove.
+
+    Always a dry run — this endpoint reports, it never deletes. Deletion is a
+    scheduled job (``scripts/retention.py``), not something reachable over HTTP,
+    because a destructive operation should not be one mistaken click away.
+    """
+    from app.core import retention
+
+    results = retention.run_all(db, dry_run=True)
+    return {
+        "policy": {
+            "audit_logs_days": retention.AUDIT_LOG_DAYS,
+            "login_attempts_days": retention.LOGIN_ATTEMPT_DAYS,
+            "password_reset_tokens_days": retention.RESET_TOKEN_DAYS,
+        },
+        "tables": [
+            {
+                "table": r.table,
+                "total_rows": r.total_rows,
+                "expired_rows": r.expired_rows,
+                "retention_days": r.cutoff_days,
+            }
+            for r in results.values()
+        ],
+        "note": "Run scripts/retention.py to apply. This endpoint never deletes.",
+    }
+
+
