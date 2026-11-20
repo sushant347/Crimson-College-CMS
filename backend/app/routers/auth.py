@@ -223,3 +223,88 @@ def login_oauth_form(
     return token
 
 
+@router.post("/refresh", response_model=Token, summary="Exchange a refresh token")
+def refresh_access_token(
+    payload: RefreshRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """
+    Mint a fresh access token from a refresh token.
+
+    Why the split exists: the access token is short-lived so a stolen one stops
+    working quickly, but expiring a user's session every hour mid-task is
+    hostile. The refresh token is long-lived and used *only* here, so it is sent
+    once an hour rather than on every request — far less exposure than simply
+    making the access token last a week.
+
+    Three checks, all of which must pass:
+
+    * the token's signature is valid and it has not expired;
+    * its ``type`` claim is ``refresh`` — an access token cannot be replayed
+      here to extend itself indefinitely;
+    * the account still exists and is still active, so deactivating a user
+      revokes their session at the next refresh rather than a week later.
+
+    A new refresh token is issued alongside (rotation), so a captured refresh
+    token has a bounded useful life even if the theft goes unnoticed.
+    """
+    refresh_token = payload.refresh_token or request.cookies.get("csh_refresh")
+    claims = decode_token(refresh_token, expected_type=TOKEN_TYPE_REFRESH) if refresh_token else None
+    if claims is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        user_id = int(claims["sub"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Malformed refresh token. Please sign in again.",
+        )
+
+    user = db.execute(select(User).where(User.user_id == user_id)).scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This account no longer exists.",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated.",
+        )
+
+    # The revocation check. A refresh token minted before the account's version
+    # was bumped is refused here, which is what makes "change your password"
+    # actually end a thief's session rather than merely start a second one.
+    if token_version_of(claims) != user.token_version:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This session has been revoked. Please sign in again.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    access = create_access_token(
+        subject=user.user_id, role=user.role.value, token_version=user.token_version
+    )
+    refresh = create_refresh_token(
+        subject=user.user_id, token_version=user.token_version
+    )
+    token = Token(
+        access_token=access if settings.AUTH_EXPOSE_TOKENS else None,
+        refresh_token=refresh if settings.AUTH_EXPOSE_TOKENS else None,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        refresh_expires_in=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
+        role=user.role,
+    )
+    _set_auth_cookies(response, token, access, refresh)
+    return token
+
+
+# ═════════════════════════════════════════════════════════════════════════════
