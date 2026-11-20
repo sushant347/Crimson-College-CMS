@@ -499,3 +499,29 @@ def reset_password(
     )
 
 
+@router.post(
+    "/logout-everywhere",
+    response_model=MessageResponse,
+    summary="Sign out of every device",
+)
+def logout_everywhere(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Invalidate every token issued for this account, including the caller's own.
+
+    The one thing a user can do themselves when they suspect a session has been
+    stolen but do not want to change their password. Bumping the version is
+    enough — no token store to clear, no per-device bookkeeping.
+    """
+    current_user.token_version += 1
+    write_audit_log(db, current_user, "LOGOUT_EVERYWHERE", "User",
+                    current_user.user_id, None, request)
+    db.commit()
+    return MessageResponse(
+        detail="Signed out of every device. Please sign in again."
+    )
+
+
