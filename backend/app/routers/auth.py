@@ -314,3 +314,26 @@ def read_me(current_user: User = Depends(get_current_user)):
     return current_user
 
 
+@router.post("/logout", response_model=MessageResponse, summary="Sign out")
+def logout(response: Response):
+    """Clear browser auth cookies without changing other sessions."""
+    response.delete_cookie("csh_access", path="/")
+    response.delete_cookie("csh_refresh", path="/api/auth")
+    response.delete_cookie(settings.CSRF_COOKIE_NAME, path="/")
+    return MessageResponse(detail="Signed out")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  PASSWORD RESET
+# ═════════════════════════════════════════════════════════════════════════════
+# How long a reset link works. Short enough that a link left in an unattended
+# mailbox goes stale quickly; long enough that someone can finish reading their
+# email and act on it.
+RESET_TOKEN_MINUTES = 30
+
+# A single account may hold this many unspent links at once. Beyond it, the
+# oldest are invalidated — otherwise repeatedly pressing "forgot password"
+# would accumulate a growing set of simultaneously valid ways into the account.
+MAX_ACTIVE_RESET_TOKENS = 3
+
+
