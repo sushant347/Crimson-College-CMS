@@ -202,3 +202,11 @@ def _set_auth_cookies(response: Response, token: Token, access: str, refresh: st
                         path="/")
 
 
+@router.post("/login", response_model=Token, summary="Log in")
+def login(payload: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
+    """Verify credentials and return a signed access token."""
+    token, access, refresh = _issue_token(db, payload.email, payload.password, request)
+    _set_auth_cookies(response, token, access, refresh)
+    return token
+
+
