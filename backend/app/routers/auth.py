@@ -308,3 +308,9 @@ def refresh_access_token(
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get("/me", response_model=UserWithProfile, summary="Current user")
+def read_me(current_user: User = Depends(get_current_user)):
+    """Return the authenticated user, including the student profile if present."""
+    return current_user
+
+
