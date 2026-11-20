@@ -197,3 +197,13 @@ def list_actions(db: Session = Depends(get_db), _: User = Depends(require_admin)
     ]
 
 
+@router.get("/audit-logs/entities", response_model=List[str],
+            summary="Distinct entity names (Admin)")
+def list_entities(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    return [
+        str(row) for row in db.execute(
+            select(AuditLog.entity).distinct().order_by(AuditLog.entity)
+        ).scalars().all()
+    ]
+
+
