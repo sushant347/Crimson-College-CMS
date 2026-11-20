@@ -241,3 +241,20 @@ def retention_status(
     }
 
 
+@router.get("/audit-logs/{log_id}", response_model=AuditLogResponse,
+            summary="One audit entry (Admin)")
+def get_audit_log(
+    log_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    entry = db.execute(
+        select(AuditLog).options(selectinload(AuditLog.user))
+        .where(AuditLog.log_id == log_id)
+    ).scalar_one_or_none()
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Audit entry {log_id} does not exist",
+        )
+    return entry
