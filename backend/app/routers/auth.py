@@ -184,3 +184,21 @@ def _issue_token(db: Session, email: str, password: str, request: Request) -> tu
     return public_token, access, refresh
 
 
+def _set_auth_cookies(response: Response, token: Token, access: str, refresh: str) -> None:
+    """Issue browser-session cookies without exposing JWTs to JavaScript."""
+    secure = settings.AUTH_COOKIE_SECURE and settings.is_production
+    response.set_cookie("csh_access", access, httponly=True, secure=secure,
+                        samesite=settings.AUTH_COOKIE_SAMESITE,
+                        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+                        path="/")
+    response.set_cookie("csh_refresh", refresh, httponly=True, secure=secure,
+                        samesite=settings.AUTH_COOKIE_SAMESITE,
+                        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+                        path="/api/auth")
+    response.set_cookie(settings.CSRF_COOKIE_NAME, secrets.token_urlsafe(32),
+                        httponly=False, secure=secure,
+                        samesite=settings.AUTH_COOKIE_SAMESITE,
+                        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400,
+                        path="/")
+
+
