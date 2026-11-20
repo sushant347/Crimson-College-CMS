@@ -210,3 +210,16 @@ def login(payload: LoginRequest, request: Request, response: Response, db: Sessi
     return token
 
 
+@router.post("/login/token", response_model=Token, include_in_schema=False)
+def login_oauth_form(
+    request: Request,
+    response: Response,
+    form: OAuth2PasswordRequestForm = Depends(),
+    db: Session = Depends(get_db),
+):
+    """OAuth2 form-encoded variant so Swagger UI's Authorize button works."""
+    token, access, refresh = _issue_token(db, form.username, form.password, request)
+    _set_auth_cookies(response, token, access, refresh)
+    return token
+
+
