@@ -120,3 +120,67 @@ def register(payload: UserRegisterRequest, request: Request, db: Session = Depen
 
 
 # ═════════════════════════════════════════════════════════════════════════════
+def _issue_token(db: Session, email: str, password: str, request: Request) -> tuple[Token, str, str]:
+    """
+    Verify credentials and mint a token pair.
+
+    Order matters: the rate limit is checked **before** the password is hashed,
+    so a locked account costs one indexed lookup rather than a full bcrypt
+    verification. That keeps a lockout from being usable as a way to burn CPU.
+    """
+    normalised = email.lower().strip()
+
+    # Raises 429 when this account or address has exhausted its budget.
+    enforce_login_rate_limit(db, normalised, request)
+
+    user = db.execute(
+        select(User).where(User.email == normalised)
+    ).scalar_one_or_none()
+
+    # One generic message for both "no such user" and "wrong password" so the
+    # endpoint cannot be used to enumerate registered email addresses. The
+    # failure is still recorded, so an attack on a non-existent account is
+    # throttled exactly like an attack on a real one.
+    if user is None or not verify_password(password, user.password_hash):
+        record_attempt(db, normalised, successful=False, request=request)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Incorrect email or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        # Counted as a failure: a deactivated account is a plausible target, and
+        # an attacker should not get unlimited probes at one just because the
+        # password happens to be right.
+        record_attempt(db, normalised, successful=False, request=request)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account has been deactivated. Contact the administrator.",
+        )
+
+    # Success resets the counter: `failure_count` only counts failures after the
+    # most recent success, so a user who fumbles then succeeds starts clean.
+    record_attempt(db, normalised, successful=True, request=request)
+
+    access = create_access_token(
+        subject=user.user_id, role=user.role.value, token_version=user.token_version
+    )
+    refresh = create_refresh_token(
+        subject=user.user_id, token_version=user.token_version
+    )
+
+    write_audit_log(db, user, "LOGIN", "User", user.user_id, None, request)
+    db.commit()
+
+    public_token = Token(
+        access_token=access if settings.AUTH_EXPOSE_TOKENS else None,
+        refresh_token=refresh if settings.AUTH_EXPOSE_TOKENS else None,
+        token_type="bearer",
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        refresh_expires_in=settings.REFRESH_TOKEN_EXPIRE_DAYS * 24 * 3600,
+        role=user.role,
+    )
+    return public_token, access, refresh
+
+
