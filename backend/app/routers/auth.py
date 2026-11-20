@@ -1,0 +1,122 @@
+"""
+Authentication router — registration, login, and identity.
+
+Endpoints
+---------
+POST /auth/register     create an account (and StudentProfile when role=Student)
+POST /auth/login        exchange credentials for a JWT access token
+POST /auth/login/token  same, in OAuth2 form-encoded shape (for Swagger's
+                        Authorize button)
+GET  /auth/me           the authenticated user, with profile when applicable
+PUT  /auth/password     change own password
+"""
+
+from datetime import timedelta
+
+import secrets
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.clock import now as clock_now
+from app.core.email import notify_password_changed, notify_password_reset
+from app.core.security import (
+    TOKEN_TYPE_REFRESH,
+    create_access_token,
+    create_refresh_token,
+    decode_token,
+    generate_reset_token,
+    hash_password,
+    hash_reset_token,
+    token_version_of,
+    verify_password,
+)
+from app.core.throttle import enforce_login_rate_limit, record_attempt
+from app.database import get_db
+from app.dependencies import get_current_user, write_audit_log
+from app.models import PasswordResetToken, StudentProfile, User, UserRole
+from app.schemas import (
+    ForgotPasswordRequest,
+    LoginRequest,
+    MessageResponse,
+    PasswordChange,
+    RefreshRequest,
+    ResetPasswordRequest,
+    Token,
+    UserRegisterRequest,
+    UserResponse,
+    UserWithProfile,
+)
+
+router = APIRouter(prefix="/auth", tags=["Authentication"])
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register a new account",
+)
+def register(payload: UserRegisterRequest, request: Request, db: Session = Depends(get_db)):
+    """
+    Create a Student account with a bcrypt-hashed password.
+
+    Every account created through this public endpoint is a Student — the
+    payload has no ``role`` field to accept, so there is nothing for a client
+    to escalate. Staff and Admin accounts are provisioned separately by an
+    administrator via ``POST /users``.
+
+    When profile fields are supplied, the User and the StudentProfile are
+    written in the same transaction so a student can never end up with an
+    account but no academic record.
+    """
+    email = payload.email.lower().strip()
+
+    if db.execute(select(User).where(User.email == email)).scalar_one_or_none():
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists",
+        )
+
+    user = User(
+        email=email,
+        password_hash=hash_password(payload.password),  # plaintext is never stored
+        role=UserRole.STUDENT,
+        full_name=payload.full_name,
+        is_active=True,
+    )
+    db.add(user)
+    db.flush()  # populates user.user_id without committing
+
+    if payload.roll_no and payload.full_name:
+        duplicate = db.execute(
+            select(StudentProfile).where(StudentProfile.roll_no == payload.roll_no)
+        ).scalar_one_or_none()
+        if duplicate:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This roll number is already registered",
+            )
+        db.add(
+            StudentProfile(
+                user_id=user.user_id,
+                roll_no=payload.roll_no,
+                full_name=payload.full_name,
+                semester=payload.semester or 1,
+                department=payload.department or "General",
+                phone=payload.phone,
+            )
+        )
+
+    write_audit_log(db, user, "REGISTER", "User", user.user_id,
+                    "role=Student", request)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+# ═════════════════════════════════════════════════════════════════════════════
