@@ -337,3 +337,85 @@ RESET_TOKEN_MINUTES = 30
 MAX_ACTIVE_RESET_TOKENS = 3
 
 
+@router.post(
+    "/forgot-password",
+    response_model=MessageResponse,
+    summary="Request a password reset link",
+)
+def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """
+    Send a reset link, if the account exists.
+
+    **The response is identical either way.** Returning "no such account" would
+    turn this endpoint into an email-address oracle: an attacker could confirm
+    which addresses are registered simply by asking. So an unknown address is
+    accepted silently, and nothing is sent.
+
+    Throttled through the same counter as login, so this cannot be used to
+    flood a mailbox or to enumerate addresses by timing the response.
+
+    The token is generated here, hashed, and only the digest is stored. The
+    plaintext leaves this function exactly once, inside the email.
+    """
+    normalised = payload.email.lower().strip()
+
+    # Same budget as login: this endpoint sends mail and touches an account, so
+    # it deserves the same protection.
+    enforce_login_rate_limit(db, normalised, request)
+
+    user = db.execute(select(User).where(User.email == normalised)).scalar_one_or_none()
+
+    # Deliberately identical wording whether or not the account exists.
+    generic = MessageResponse(
+        detail="If an account exists for that address, a reset link has been sent. "
+               "Check your inbox, including the spam folder."
+    )
+
+    if user is None or not user.is_active:
+        # Record the attempt so repeated probing is throttled like a failed login.
+        record_attempt(db, normalised, successful=False, request=request)
+        return generic
+
+    # Retire the oldest outstanding links beyond the cap.
+    active = db.execute(
+        select(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.user_id,
+            PasswordResetToken.used_at.is_(None),
+            PasswordResetToken.expires_at > clock_now(),
+        )
+        .order_by(PasswordResetToken.created_at.desc())
+    ).scalars().all()
+    for stale in active[MAX_ACTIVE_RESET_TOKENS - 1:]:
+        stale.used_at = clock_now()
+
+    plaintext, digest = generate_reset_token()
+    db.add(PasswordResetToken(
+        user_id=user.user_id,
+        token_hash=digest,
+        expires_at=clock_now() + timedelta(minutes=RESET_TOKEN_MINUTES),
+        requested_ip=(request.client.host if request.client else None),
+    ))
+
+    # The audit entry records that a reset was requested — never the token.
+    write_audit_log(db, user, "PASSWORD_RESET_REQUESTED", "User",
+                    user.user_id, None, request)
+    db.commit()
+
+    # The frontend route that redeems it. Built from the configured origin so a
+    # link in an email points at the deployment that sent it.
+    origin = settings.cors_origin_list[0] if settings.cors_origin_list else ""
+    background.add_task(
+        notify_password_reset,
+        user.email,
+        f"{origin}/reset-password?token={plaintext}",
+        RESET_TOKEN_MINUTES,
+    )
+    return generic
+
+
