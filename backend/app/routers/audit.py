@@ -186,3 +186,14 @@ def audit_stats(
     )
 
 
+@router.get("/audit-logs/actions", response_model=List[str],
+            summary="Distinct action names (Admin)")
+def list_actions(db: Session = Depends(get_db), _: User = Depends(require_admin)):
+    """Populates the filter dropdown from real data rather than a hard-coded list."""
+    return [
+        str(row) for row in db.execute(
+            select(AuditLog.action).distinct().order_by(AuditLog.action)
+        ).scalars().all()
+    ]
+
+
