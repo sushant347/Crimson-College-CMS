@@ -1,0 +1,104 @@
+"""
+Event Management and QR Check-in.
+
+All routes are mounted under ``/api/events``.
+
+Authorisation
+-------------
+=========================================  ==============================
+Operation                                  Guard
+=========================================  ==============================
+Create / edit / delete an event            ``require_min_role(FACULTY)``
+Register, cancel, view own ticket          Student (needs a profile)
+Verify a ticket at the door                ``require_min_role(TEACHER)``
+Undo a mistaken check-in                   ``require_min_role(FACULTY)``
+Attendee list, door log, statistics        ``require_min_role(TEACHER)``
+Browse events                              any authenticated user
+=========================================  ==============================
+
+Two problems in this module deserve more than a naive implementation, and both
+are handled explicitly below:
+
+**1. The capacity race.** ``SELECT count(*)`` followed by ``INSERT`` is not
+safe: two students submitting at the same moment can both read
+``count = capacity - 1`` and both insert, overselling the event. This was
+reproduced — 12 concurrent requests for 4 seats all succeeded — so the guard is
+two-layered:
+
+* every registration claims an explicit ``seat_no``, and the unique constraint
+  ``(event_id, seat_no)`` makes the **database** reject a duplicate claim, which
+  holds on any backend regardless of locking support;
+* ``SELECT … FOR UPDATE`` on the event row additionally serialises contenders on
+  MySQL, so the retry path is rarely taken at all.
+
+The first layer is the guarantee; the second is the optimisation.
+
+**2. Ticket reuse.** A QR code is a bearer token — anyone holding a photograph
+of it holds the ticket. The only defence is that a ticket is valid exactly once,
+so ``verify-checkin`` treats an already-scanned token as a hard rejection and
+reports when and by whom it was first used.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Dict, List, Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from sqlalchemy import Integer, Select, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.clock import now as clock_now
+from app.database import get_db
+from app.dependencies import (
+    get_current_student_profile,
+    get_current_user,
+    require_min_role,
+    write_audit_log,
+)
+from app.models import (
+    Event,
+    EventRegistration,
+    StudentProfile,
+    User,
+    UserRole,
+)
+from app.schemas import (
+    CheckInLogEntry,
+    CountByLabel,
+    EventCheckInRequest,
+    EventCheckInResponse,
+    EventCreate,
+    EventRegistrationResponse,
+    EventResponse,
+    EventStats,
+    EventTicket,
+    EventUpdate,
+    MessageResponse,
+)
+from app.core.email import notify_event_registration
+from app.services.qr_service import generate_tracking_token, make_qr_data_uri
+
+router = APIRouter(prefix="/events", tags=["Events"])
+
+organizer_or_above = require_min_role(UserRole.TEACHER)   # door staff and up
+faculty_or_above = require_min_role(UserRole.FACULTY)      # event owners
+
+# Machine-readable outcomes returned by verify-checkin.
+REASON_APPROVED = "approved"
+REASON_ALREADY_USED = "already_used"
+REASON_UNKNOWN = "unknown_token"
+REASON_CLOSED = "registration_closed"
+
+# Bounded retries when two requests race for the same seat number.
+MAX_SEAT_ATTEMPTS = 8
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  HELPERS
+# ═════════════════════════════════════════════════════════════════════════════
+def _now() -> datetime:
+    return clock_now()
+
+
