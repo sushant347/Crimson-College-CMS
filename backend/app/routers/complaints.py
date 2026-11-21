@@ -279,3 +279,14 @@ def list_complaints(
     ).scalars().all()
 
 
+@router.get("/{complaint_id}", response_model=ComplaintResponse, summary="Get one complaint")
+def get_complaint(
+    complaint_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    complaint = _get_complaint_or_404(db, complaint_id)
+    _assert_can_read(complaint, current_user)
+    return complaint
+
+
