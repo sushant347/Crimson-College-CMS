@@ -525,3 +525,39 @@ def logout_everywhere(
     )
 
 
+@router.put("/password", response_model=MessageResponse, summary="Change own password")
+def change_password(
+    payload: PasswordChange,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not verify_password(payload.current_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    if verify_password(payload.new_password, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The new password must be different from the current one",
+        )
+
+    current_user.password_hash = hash_password(payload.new_password)
+    # Every other device is signed out. A password change is what a user does
+    # when they suspect compromise; leaving the attacker's session alive would
+    # defeat the entire point of the action.
+    current_user.token_version += 1
+
+    write_audit_log(db, current_user, "PASSWORD_CHANGE", "User",
+                    current_user.user_id, "sessions revoked", request)
+    db.commit()
+
+    background.add_task(
+        notify_password_changed, current_user.email,
+        clock_now().strftime("%d %b %Y at %H:%M"),
+    )
+    return MessageResponse(
+        detail="Password updated. All other signed-in devices have been signed out."
+    )
