@@ -107,3 +107,31 @@ def _get_complaint_or_404(db: Session, complaint_id: int) -> Complaint:
     return complaint
 
 
+def _apply_visibility(stmt: Select, user: User) -> Select:
+    """
+    Narrow a complaint query to what ``user`` is permitted to see.
+
+    The restriction is part of the SQL, not a post-fetch filter, so rows the
+    caller may not read are never loaded into the process at all.
+    """
+    if user.role == UserRole.ADMIN:
+        return stmt
+
+    if user.role == UserRole.STUDENT:
+        profile = user.student_profile
+        if profile is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="No student profile is linked to this account",
+            )
+        return stmt.where(Complaint.student_id == profile.student_id)
+
+    # Teacher / Faculty: assigned to me, or from my department.
+    conditions = [Complaint.assigned_to == user.user_id]
+    if user.department:
+        conditions.append(StudentProfile.department == user.department)
+    return stmt.join(
+        StudentProfile, StudentProfile.student_id == Complaint.student_id
+    ).where(or_(*conditions))
+
+
