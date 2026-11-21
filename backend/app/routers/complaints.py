@@ -1,0 +1,109 @@
+"""
+Complaint Management System with QR tracking receipts.
+
+Workflow
+--------
+A Student files a complaint. The backend mints a cryptographically secure
+``qr_token`` (UUIDv4 + timestamp hash) and stores the row with status
+``Pending``. The student receives the token rendered as a QR code — their
+receipt. Staff move the ticket through ``Pending → In Progress → Resolved``,
+and every transition is written to the audit trail, which both sides can read
+back as a dated history.
+
+Visibility rules
+----------------
+======================  ====================================================
+Role                    Sees
+======================  ====================================================
+Student                 Only their own complaints.
+Teacher                 Complaints assigned to them, plus complaints raised
+                        by students of their own department.
+Faculty                 Complaints assigned to them, plus everything from
+                        their department (they oversee it).
+Admin                   Everything.
+======================  ====================================================
+
+Department scoping uses ``users.department`` for the staff member and
+``student_profiles.department`` for the complainant. A staff account with no
+department set falls back to assigned-only visibility, which fails closed
+rather than open.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from sqlalchemy import Select, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.clock import now as clock_now
+from app.database import get_db
+from app.dependencies import (
+    get_current_student_profile,
+    get_current_user,
+    require_min_role,
+    write_audit_log,
+)
+from app.models import (
+    AuditLog,
+    Complaint,
+    ComplaintCategory,
+    ComplaintStatus,
+    StudentProfile,
+    User,
+    UserRole,
+)
+from app.schemas import (
+    ComplaintCreate,
+    ComplaintHistory,
+    ComplaintHistoryEntry,
+    ComplaintReceipt,
+    ComplaintResponse,
+    ComplaintStatusUpdate,
+    ComplaintUpdate,
+    MessageResponse,
+    QRVerifyRequest,
+    QRVerifyResponse,
+)
+from app.core.email import (
+    notify_complaint_filed,
+    notify_complaint_resolved,
+    notify_complaint_status,
+)
+from app.services.qr_service import generate_tracking_token, make_qr_data_uri
+
+router = APIRouter(prefix="/complaints", tags=["Complaints"])
+
+staff_or_above = require_min_role(UserRole.TEACHER)
+faculty_or_above = require_min_role(UserRole.FACULTY)
+
+# Which status a ticket may move to from its current one. Modelled explicitly so
+# an invalid jump is a 400 rather than a silently corrupt workflow.
+ALLOWED_TRANSITIONS: dict[ComplaintStatus, set[ComplaintStatus]] = {
+    ComplaintStatus.PENDING: {ComplaintStatus.IN_PROGRESS, ComplaintStatus.RESOLVED},
+    ComplaintStatus.IN_PROGRESS: {ComplaintStatus.PENDING, ComplaintStatus.RESOLVED},
+    # Reopening a resolved ticket is allowed, but only for Faculty and Admin.
+    ComplaintStatus.RESOLVED: {ComplaintStatus.IN_PROGRESS},
+}
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  HELPERS
+# ═════════════════════════════════════════════════════════════════════════════
+def _get_complaint_or_404(db: Session, complaint_id: int) -> Complaint:
+    stmt = (
+        select(Complaint)
+        .options(selectinload(Complaint.student), selectinload(Complaint.assignee))
+        .where(Complaint.complaint_id == complaint_id)
+    )
+    complaint = db.execute(stmt).scalar_one_or_none()
+    if complaint is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Complaint {complaint_id} does not exist",
+        )
+    return complaint
+
+
