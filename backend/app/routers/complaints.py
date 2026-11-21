@@ -135,3 +135,30 @@ def _apply_visibility(stmt: Select, user: User) -> Select:
     ).where(or_(*conditions))
 
 
+def _assert_can_read(complaint: Complaint, user: User) -> None:
+    """Row-level read check for single-complaint routes."""
+    if user.role == UserRole.ADMIN:
+        return
+    if user.role == UserRole.STUDENT:
+        profile = user.student_profile
+        if profile is None or complaint.student_id != profile.student_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This complaint was not filed by you",
+            )
+        return
+    # Staff: assigned to them, or same department as the complainant.
+    if complaint.assigned_to == user.user_id:
+        return
+    if (
+        user.department
+        and complaint.student is not None
+        and complaint.student.department == user.department
+    ):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="This complaint is outside your department and is not assigned to you",
+    )
+
+
