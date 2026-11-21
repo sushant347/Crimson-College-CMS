@@ -102,3 +102,14 @@ def _now() -> datetime:
     return clock_now()
 
 
+def _naive(value: datetime) -> datetime:
+    """
+    Drop tzinfo for comparison against columns stored as naive DATETIME.
+
+    MySQL ``DATETIME`` has no timezone, so mixing an aware ``datetime`` into a
+    comparison raises. Normalising in one place keeps that detail out of the
+    handlers.
+    """
+    return value.replace(tzinfo=None) if value.tzinfo else value
+
+
