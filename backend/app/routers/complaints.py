@@ -498,3 +498,56 @@ def update_status(
     return complaint
 
 
+@router.put(
+    "/{complaint_id}",
+    response_model=ComplaintResponse,
+    summary="Edit assignment / category / note (Teacher / Faculty / Admin)",
+)
+def update_complaint(
+    complaint_id: int,
+    payload: ComplaintUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    """
+    Edit the non-workflow fields of a ticket.
+
+    Status changes are deliberately **not** accepted here — they must go through
+    ``PUT /complaints/{id}/status`` so the transition rules and the audit entry
+    can never be bypassed.
+    """
+    complaint = _get_complaint_or_404(db, complaint_id)
+    _assert_can_read(complaint, current_user)
+
+    changes = payload.model_dump(exclude_unset=True)
+    rejected_status = changes.pop("status", None)
+    if rejected_status is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Use PUT /complaints/{id}/status to change the status",
+        )
+    if not changes:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields supplied to update")
+
+    if "assigned_to" in changes and changes["assigned_to"] is not None:
+        assignee = db.get(User, changes["assigned_to"])
+        if assignee is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Assignee does not exist")
+        if assignee.role == UserRole.STUDENT:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "Complaints can only be assigned to staff accounts")
+
+    for field, value in changes.items():
+        setattr(complaint, field, value)
+
+    write_audit_log(db, current_user, "UPDATE_COMPLAINT", "Complaint", complaint_id,
+                    ", ".join(sorted(changes)), request)
+    db.commit()
+    db.refresh(complaint)
+    return complaint
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  QR VERIFICATION
+# ═════════════════════════════════════════════════════════════════════════════
