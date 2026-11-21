@@ -243,3 +243,39 @@ def file_complaint(
 # ═════════════════════════════════════════════════════════════════════════════
 #  READ
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get("", response_model=List[ComplaintResponse], summary="List visible complaints")
+def list_complaints(
+    complaint_status: Optional[ComplaintStatus] = Query(default=None, alias="status"),
+    category: Optional[ComplaintCategory] = None,
+    assigned_to_me: bool = Query(default=False, description="Staff: only my queue"),
+    unassigned: bool = Query(default=False, description="Staff: only untriaged tickets"),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Complaints the caller may see, newest first.
+
+    Students get their own tickets. Staff get their assigned queue plus their
+    department's tickets. Admins get everything.
+    """
+    stmt = select(Complaint).options(
+        selectinload(Complaint.student), selectinload(Complaint.assignee)
+    )
+    stmt = _apply_visibility(stmt, current_user)
+
+    if assigned_to_me and current_user.role != UserRole.STUDENT:
+        stmt = stmt.where(Complaint.assigned_to == current_user.user_id)
+    if unassigned and current_user.role != UserRole.STUDENT:
+        stmt = stmt.where(Complaint.assigned_to.is_(None))
+    if complaint_status is not None:
+        stmt = stmt.where(Complaint.status == complaint_status)
+    if category is not None:
+        stmt = stmt.where(Complaint.category == category)
+
+    return db.execute(
+        stmt.order_by(Complaint.created_at.desc()).offset(skip).limit(limit)
+    ).scalars().all()
+
+
