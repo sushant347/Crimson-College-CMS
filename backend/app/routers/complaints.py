@@ -290,3 +290,19 @@ def get_complaint(
     return complaint
 
 
+@router.get(
+    "/{complaint_id}/receipt",
+    response_model=ComplaintReceipt,
+    summary="Re-issue the QR tracking receipt",
+)
+def get_receipt(
+    complaint_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Regenerate the QR image so a student can reprint a lost receipt."""
+    complaint = _get_complaint_or_404(db, complaint_id)
+    _assert_can_read(complaint, current_user)
+    return _build_receipt(complaint)
+
+
