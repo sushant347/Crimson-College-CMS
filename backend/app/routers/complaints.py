@@ -306,3 +306,81 @@ def get_receipt(
     return _build_receipt(complaint)
 
 
+@router.get(
+    "/{complaint_id}/history",
+    response_model=ComplaintHistory,
+    summary="Timestamp audit trail for a ticket",
+)
+def get_history(
+    complaint_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Dated history of a ticket, assembled from two sources:
+
+    * the complaint's own ``created_at`` / ``resolved_at`` columns, and
+    * every ``audit_logs`` row recorded against this complaint.
+
+    Because ``audit_logs.user_id`` is ``ON DELETE SET NULL``, the trail survives
+    the deletion of the account that acted — an entry then simply reads
+    "deleted account" instead of vanishing.
+    """
+    complaint = _get_complaint_or_404(db, complaint_id)
+    _assert_can_read(complaint, current_user)
+
+    logs = db.execute(
+        select(AuditLog)
+        .options(selectinload(AuditLog.user))
+        .where(AuditLog.entity == "Complaint", AuditLog.entity_id == complaint_id)
+        .order_by(AuditLog.timestamp.asc())
+    ).scalars().all()
+
+    entries: List[ComplaintHistoryEntry] = [
+        ComplaintHistoryEntry(
+            at=complaint.created_at,
+            event="Complaint filed",
+            actor=complaint.student.full_name if complaint.student else None,
+            detail=f"Category: {complaint.category.value}",
+        )
+    ]
+    for log in logs:
+        if log.action == "FILE_COMPLAINT":
+            continue  # already represented by the synthetic first entry
+        entries.append(ComplaintHistoryEntry(
+            at=log.timestamp,
+            event=log.action.replace("_", " ").title(),
+            actor=log.user.email if log.user else "deleted account",
+            detail=log.detail,
+        ))
+
+    if complaint.resolved_at is not None:
+        entries.append(ComplaintHistoryEntry(
+            at=complaint.resolved_at,
+            event="Resolved",
+            actor=complaint.assignee.email if complaint.assignee else None,
+            detail=complaint.resolution_note,
+        ))
+
+    entries.sort(key=lambda entry: entry.at)
+
+    turnaround = None
+    if complaint.resolved_at is not None:
+        delta = complaint.resolved_at.replace(tzinfo=None) - complaint.created_at.replace(tzinfo=None)
+        turnaround = round(delta.total_seconds() / 3600, 2)
+
+    return ComplaintHistory(
+        complaint_id=complaint.complaint_id,
+        qr_token=complaint.qr_token,
+        current_status=complaint.status,
+        created_at=complaint.created_at,
+        updated_at=complaint.updated_at,
+        resolved_at=complaint.resolved_at,
+        turnaround_hours=turnaround,
+        entries=entries,
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  STATUS WORKFLOW
+# ═════════════════════════════════════════════════════════════════════════════
