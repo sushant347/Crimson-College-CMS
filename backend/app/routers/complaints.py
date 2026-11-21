@@ -175,3 +175,71 @@ def _build_receipt(complaint: Complaint) -> ComplaintReceipt:
 # ═════════════════════════════════════════════════════════════════════════════
 #  FILE A COMPLAINT
 # ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "",
+    response_model=ComplaintReceipt,
+    status_code=status.HTTP_201_CREATED,
+    summary="File a complaint and receive a QR receipt (Student)",
+)
+def file_complaint(
+    payload: ComplaintCreate,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    profile: StudentProfile = Depends(get_current_student_profile),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Register a complaint with status ``Pending`` and issue a tracking receipt.
+
+    The ``qr_token`` is generated server-side from a UUIDv4 plus a timestamp
+    hash — never derived from the complaint id — so a receipt cannot be forged
+    and the token space cannot be walked to discover other students' tickets.
+    The token carries no personal data, so a lost paper receipt reveals nothing
+    on its own.
+
+    A rate guard rejects a second identical open complaint, which stops an
+    accidental double submit from creating two tickets for one issue.
+    """
+    duplicate = db.execute(
+        select(Complaint.complaint_id).where(
+            Complaint.student_id == profile.student_id,
+            Complaint.title == payload.title.strip(),
+            Complaint.status != ComplaintStatus.RESOLVED,
+        )
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"You already have an open complaint with this title "
+                   f"(#{duplicate}). Track that one instead of filing again.",
+        )
+
+    complaint = Complaint(
+        student_id=profile.student_id,
+        category=payload.category,
+        title=payload.title.strip(),
+        description=payload.description.strip(),
+        status=ComplaintStatus.PENDING,
+        qr_token=generate_tracking_token("CMP"),
+    )
+    db.add(complaint)
+    db.flush()
+
+    write_audit_log(
+        db, current_user, "FILE_COMPLAINT", "Complaint", complaint.complaint_id,
+        f"{payload.category.value}: {complaint.title}", request,
+    )
+    db.commit()
+    db.refresh(complaint)
+
+    background.add_task(
+        notify_complaint_filed, current_user.email,
+        complaint.complaint_id, complaint.qr_token,
+    )
+    return _build_receipt(complaint)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  READ
+# ═════════════════════════════════════════════════════════════════════════════
