@@ -591,3 +591,38 @@ def verify_token(
 # ═════════════════════════════════════════════════════════════════════════════
 #  WITHDRAW / DELETE
 # ═════════════════════════════════════════════════════════════════════════════
+@router.delete("/{complaint_id}", response_model=MessageResponse, summary="Withdraw a complaint")
+def delete_complaint(
+    complaint_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    A Student may withdraw their own ticket while it is still ``Pending`` —
+    once staff have started work the record is retained. Admins may delete any
+    complaint.
+    """
+    complaint = _get_complaint_or_404(db, complaint_id)
+
+    if current_user.role == UserRole.STUDENT:
+        profile = current_user.student_profile
+        if profile is None or complaint.student_id != profile.student_id:
+            raise HTTPException(status.HTTP_403_FORBIDDEN,
+                                "This complaint was not filed by you")
+        if complaint.status != ComplaintStatus.PENDING:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Only pending complaints can be withdrawn — this one is "
+                       f"{complaint.status.value}",
+            )
+    elif current_user.role != UserRole.ADMIN:
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Only an administrator may delete a complaint")
+
+    write_audit_log(db, current_user, "DELETE", "Complaint", complaint_id,
+                    complaint.title, request)
+    db.commit()
+    db.delete(complaint)
+    db.commit()
+    return MessageResponse(detail=f"Complaint #{complaint_id} withdrawn")
