@@ -384,3 +384,117 @@ def get_history(
 # ═════════════════════════════════════════════════════════════════════════════
 #  STATUS WORKFLOW
 # ═════════════════════════════════════════════════════════════════════════════
+@router.put(
+    "/{complaint_id}/status",
+    response_model=ComplaintResponse,
+    summary="Advance a complaint through its workflow (Teacher / Faculty / Admin)",
+)
+def update_status(
+    complaint_id: int,
+    payload: ComplaintStatusUpdate,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    """
+    Move a ticket between ``Pending``, ``In Progress`` and ``Resolved``.
+
+    Guard rails, each returning **400** rather than silently accepting bad data:
+
+    * The transition must exist in ``ALLOWED_TRANSITIONS`` — no jumping straight
+      from Resolved back to Pending.
+    * Reopening a resolved ticket requires Faculty or above; a Teacher cannot
+      undo a closure.
+    * ``Resolved`` requires a ``resolution_note``, so a ticket is never closed
+      without a recorded reason.
+
+    On the first transition into Resolved, ``resolved_at`` is stamped and the
+    student is emailed in the background.
+    """
+    complaint = _get_complaint_or_404(db, complaint_id)
+    _assert_can_read(complaint, current_user)
+
+    previous = complaint.status
+    target = payload.status
+
+    if target == previous:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Complaint #{complaint_id} is already {previous.value}",
+        )
+    if target not in ALLOWED_TRANSITIONS[previous]:
+        allowed = ", ".join(sorted(s.value for s in ALLOWED_TRANSITIONS[previous]))
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot move a complaint from {previous.value} to {target.value}. "
+                   f"Allowed from {previous.value}: {allowed}",
+        )
+    if previous == ComplaintStatus.RESOLVED and current_user.role == UserRole.TEACHER:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Reopening a resolved complaint requires Faculty privileges",
+        )
+    if target == ComplaintStatus.RESOLVED and not (
+        payload.resolution_note or complaint.resolution_note
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A resolution note is required when resolving a complaint",
+        )
+
+    if payload.assigned_to is not None:
+        assignee = db.get(User, payload.assigned_to)
+        if assignee is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Assignee does not exist")
+        if assignee.role == UserRole.STUDENT:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Complaints can only be assigned to staff accounts",
+            )
+        complaint.assigned_to = payload.assigned_to
+
+    complaint.status = target
+    if payload.resolution_note:
+        complaint.resolution_note = payload.resolution_note.strip()
+
+    if target == ComplaintStatus.RESOLVED:
+        complaint.resolved_at = clock_now()
+        # Taking ownership implicitly: whoever closes it owns it, if unassigned.
+        if complaint.assigned_to is None:
+            complaint.assigned_to = current_user.user_id
+    else:
+        complaint.resolved_at = None
+
+    write_audit_log(
+        db, current_user, "UPDATE_STATUS", "Complaint", complaint_id,
+        f"{previous.value} -> {target.value}", request,
+    )
+    db.commit()
+    db.refresh(complaint)
+
+    # ── Notify the student, off the request path ──────────────────────────────
+    # BackgroundTasks runs after the response is sent, so a slow or unreachable
+    # SMTP server cannot delay the API call that triggered it.
+    student = db.get(StudentProfile, complaint.student_id)
+    if student is not None and student.user is not None:
+        if target == ComplaintStatus.RESOLVED:
+            # The dedicated resolution email, sent only on the transition *into*
+            # Resolved — so reopening and re-resolving does not spam the student
+            # with duplicate closure notices.
+            background.add_task(
+                notify_complaint_resolved,
+                student.user.email,
+                complaint_id,
+                complaint.title,
+                complaint.resolution_note,
+                current_user.email,
+            )
+        else:
+            background.add_task(
+                notify_complaint_status, student.user.email,
+                complaint_id, target.value, complaint.resolution_note,
+            )
+    return complaint
+
+
