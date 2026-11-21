@@ -162,3 +162,16 @@ def _assert_can_read(complaint: Complaint, user: User) -> None:
     )
 
 
+def _build_receipt(complaint: Complaint) -> ComplaintReceipt:
+    return ComplaintReceipt(
+        complaint_id=complaint.complaint_id,
+        qr_token=complaint.qr_token,
+        qr_image=make_qr_data_uri(complaint.qr_token),
+        status=complaint.status,
+        created_at=complaint.created_at,
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  FILE A COMPLAINT
+# ═════════════════════════════════════════════════════════════════════════════
