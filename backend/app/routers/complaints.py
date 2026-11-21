@@ -551,3 +551,43 @@ def update_complaint(
 # ═════════════════════════════════════════════════════════════════════════════
 #  QR VERIFICATION
 # ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "/verify",
+    response_model=QRVerifyResponse,
+    summary="Look up a scanned receipt token (Teacher / Faculty / Admin)",
+)
+def verify_token(
+    payload: QRVerifyRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(staff_or_above),
+):
+    """
+    Resolve a scanned token to its complaint.
+
+    Read-only by design: scanning a receipt at the office desk reports status
+    but never mutates the ticket, so a scan cannot accidentally close a case.
+    An unknown token returns ``valid: false`` with a 200 — a rejected scan is a
+    normal outcome at a counter, not a client error.
+    """
+    complaint = db.execute(
+        select(Complaint)
+        .options(selectinload(Complaint.student), selectinload(Complaint.assignee))
+        .where(Complaint.qr_token == payload.qr_token.strip())
+    ).scalar_one_or_none()
+
+    if complaint is None:
+        return QRVerifyResponse(valid=False, message="Invalid or unrecognised token")
+
+    assignee = complaint.assignee.email if complaint.assignee else "unassigned"
+    return QRVerifyResponse(
+        valid=True,
+        message=f"Complaint #{complaint.complaint_id} — {complaint.status.value} "
+                f"({complaint.category.value}, handler: {assignee})",
+        student_name=complaint.student.full_name if complaint.student else None,
+        roll_no=complaint.student.roll_no if complaint.student else None,
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  WITHDRAW / DELETE
+# ═════════════════════════════════════════════════════════════════════════════
