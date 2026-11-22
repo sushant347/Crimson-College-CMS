@@ -263,3 +263,63 @@ def list_events(
     ]
 
 
+@router.post(
+    "",
+    response_model=EventResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create an event (Faculty / Admin)",
+)
+def create_event(
+    payload: EventCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    Create a campus event with a hard capacity limit.
+
+    Validation beyond the schema's own bounds:
+
+    * the event must be scheduled in the future — there is no point opening
+      registration for something that has already happened;
+    * the same title may not be reused at the same venue on the same day, which
+      catches the common double-submit.
+    """
+    if _naive(payload.event_date) < _naive(_now()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An event cannot be scheduled in the past",
+        )
+
+    duplicate = db.execute(
+        select(Event.event_id).where(
+            Event.title == payload.title.strip(),
+            Event.venue == payload.venue.strip(),
+            func.date(Event.event_date) == payload.event_date.date(),
+        )
+    ).scalar_one_or_none()
+    if duplicate is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"An event with this title already exists at {payload.venue} "
+                   f"on that date (#{duplicate})",
+        )
+
+    event = Event(
+        title=payload.title.strip(),
+        description=payload.description,
+        event_date=payload.event_date,
+        venue=payload.venue.strip(),
+        capacity=payload.capacity,
+        is_open=True,
+        created_by=current_user.user_id,
+    )
+    db.add(event)
+    db.flush()
+    write_audit_log(db, current_user, "CREATE", "Event", event.event_id,
+                    f"{event.title} @ {event.venue} cap={event.capacity}", request)
+    db.commit()
+    db.refresh(event)
+    return _decorate(db, event, None, (0, 0))
+
+
