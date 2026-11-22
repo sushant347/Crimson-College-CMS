@@ -398,3 +398,26 @@ def toggle_registration(
     return _decorate(db, event)
 
 
+@router.delete("/{event_id}", response_model=MessageResponse,
+               summary="Delete an event (Faculty / Admin)")
+def delete_event(
+    event_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """Deletes the event; ON DELETE CASCADE removes its registrations."""
+    event = _get_event_or_404(db, event_id)
+    seats_taken, _ = _registration_counts(db, event_id)
+    write_audit_log(db, current_user, "DELETE", "Event", event_id,
+                    f"{event.title} ({seats_taken} registrations discarded)", request)
+    db.delete(event)
+    db.commit()
+    return MessageResponse(
+        detail=f"Event '{event.title}' deleted along with {seats_taken} registration(s)"
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  2. STUDENT REGISTRATION
+# ═════════════════════════════════════════════════════════════════════════════
