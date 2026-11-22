@@ -336,3 +336,41 @@ def get_event(
     return _decorate(db, event, student_id)
 
 
+@router.put("/{event_id}", response_model=EventResponse,
+            summary="Update an event (Faculty / Admin)")
+def update_event(
+    event_id: int,
+    payload: EventUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    Amend an event. Capacity may be raised freely but **not** cut below the
+    number of seats already issued — doing so would silently invalidate tickets
+    students are already holding.
+    """
+    event = _get_event_or_404(db, event_id)
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields supplied to update")
+
+    if "capacity" in changes:
+        seats_taken, _ = _registration_counts(db, event_id)
+        if changes["capacity"] < seats_taken:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Capacity cannot be reduced to {changes['capacity']}: "
+                       f"{seats_taken} seat(s) have already been issued",
+            )
+
+    for field, value in changes.items():
+        setattr(event, field, value.strip() if isinstance(value, str) else value)
+
+    write_audit_log(db, current_user, "UPDATE", "Event", event_id,
+                    ", ".join(sorted(changes)), request)
+    db.commit()
+    db.refresh(event)
+    return _decorate(db, event)
+
+
