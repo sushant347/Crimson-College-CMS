@@ -145,3 +145,47 @@ def _registration_counts(db: Session, event_id: int) -> tuple[int, int]:
     return int(row[0] or 0), int(row[1] or 0)
 
 
+def _decorate(
+    db: Session,
+    event: Event,
+    student_id: Optional[int] = None,
+    counts: Optional[tuple[int, int]] = None,
+) -> EventResponse:
+    """
+    Build an ``EventResponse``, filling in the computed fields.
+
+    ``counts`` may be passed in when the caller has already aggregated them for
+    a whole page of events, which avoids two extra queries per row.
+    """
+    seats_taken, checked_in = counts if counts is not None else _registration_counts(
+        db, event.event_id
+    )
+
+    payload = EventResponse.model_validate(event)
+    payload.seats_taken = seats_taken
+    payload.seats_left = max(event.capacity - seats_taken, 0)
+    payload.fill_percentage = _percent(seats_taken, event.capacity)
+    payload.checked_in_count = checked_in
+    payload.is_full = seats_taken >= event.capacity
+    payload.is_past = _naive(event.event_date) < _naive(_now())
+    # A student may register only while the organizer has it open, seats remain,
+    # and the event has not already started.
+    payload.registration_open = bool(
+        event.is_open and not payload.is_full and not payload.is_past
+    )
+
+    if student_id is not None:
+        mine = db.execute(
+            select(EventRegistration).where(
+                EventRegistration.event_id == event.event_id,
+                EventRegistration.student_id == student_id,
+            )
+        ).scalar_one_or_none()
+        if mine is not None:
+            payload.is_registered = True
+            payload.my_reg_id = mine.reg_id
+            payload.my_checked_in = mine.checked_in
+
+    return payload
+
+
