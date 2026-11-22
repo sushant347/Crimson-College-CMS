@@ -374,3 +374,27 @@ def update_event(
     return _decorate(db, event)
 
 
+@router.put("/{event_id}/registration", response_model=EventResponse,
+            summary="Open or close registration (Faculty / Admin)")
+def toggle_registration(
+    event_id: int,
+    request: Request,
+    is_open: bool = Query(..., description="True reopens, False closes registration"),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    Close registration without deleting the event.
+
+    Closing does **not** invalidate tickets already issued — those attendees can
+    still be checked in at the door. It only stops new registrations.
+    """
+    event = _get_event_or_404(db, event_id)
+    event.is_open = is_open
+    write_audit_log(db, current_user, "CLOSE_REGISTRATION" if not is_open else "OPEN_REGISTRATION",
+                    "Event", event_id, event.title, request)
+    db.commit()
+    db.refresh(event)
+    return _decorate(db, event)
+
+
