@@ -189,3 +189,24 @@ def _decorate(
     return payload
 
 
+def _build_ticket(event: Event, registration: EventRegistration,
+                  profile: Optional[StudentProfile]) -> EventTicket:
+    return EventTicket(
+        reg_id=registration.reg_id,
+        event_id=event.event_id,
+        event_title=event.title,
+        event_date=event.event_date,
+        venue=event.venue,
+        qr_token=registration.qr_token,
+        qr_image=make_qr_data_uri(registration.qr_token),
+        checked_in=registration.checked_in,
+        student_name=profile.full_name if profile else None,
+        roll_no=profile.roll_no if profile else None,
+        registered_at=registration.registered_at,
+        seat_no=registration.seat_no,
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  1. EVENT CRUD
+# ═════════════════════════════════════════════════════════════════════════════
