@@ -566,3 +566,17 @@ def register_for_event(
     return _build_ticket(event, registration, profile)
 
 
+@router.get("/me/registrations", response_model=List[EventRegistrationResponse],
+            summary="My registrations (Student)")
+def my_registrations(
+    db: Session = Depends(get_db),
+    profile: StudentProfile = Depends(get_current_student_profile),
+):
+    return db.execute(
+        select(EventRegistration)
+        .options(selectinload(EventRegistration.event))
+        .where(EventRegistration.student_id == profile.student_id)
+        .order_by(EventRegistration.registered_at.desc())
+    ).scalars().all()
+
+
