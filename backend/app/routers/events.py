@@ -210,3 +210,56 @@ def _build_ticket(event: Event, registration: EventRegistration,
 # ═════════════════════════════════════════════════════════════════════════════
 #  1. EVENT CRUD
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get("", response_model=List[EventResponse], summary="Browse events")
+def list_events(
+    upcoming_only: bool = Query(default=False, description="Hide events already past"),
+    open_only: bool = Query(default=False, description="Only events accepting registrations"),
+    mine: bool = Query(default=False, description="Organizer: only events I created"),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=300),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    List events, newest scheduled first for upcoming and most recent first
+    otherwise. Every row carries live seat counts, and for a Student it also
+    carries whether *they* are registered and already checked in.
+    """
+    stmt: Select = select(Event)
+    if upcoming_only:
+        stmt = stmt.where(Event.event_date >= _naive(_now()))
+    if open_only:
+        stmt = stmt.where(Event.is_open.is_(True))
+    if mine and current_user.role != UserRole.STUDENT:
+        stmt = stmt.where(Event.created_by == current_user.user_id)
+
+    events = db.execute(
+        stmt.order_by(Event.event_date.asc()).offset(skip).limit(limit)
+    ).scalars().all()
+    if not events:
+        return []
+
+    # One grouped query for every event on the page, rather than two per row.
+    ids = [event.event_id for event in events]
+    aggregate: Dict[int, tuple[int, int]] = {
+        int(row[0]): (int(row[1] or 0), int(row[2] or 0))
+        for row in db.execute(
+            select(
+                EventRegistration.event_id,
+                func.count(EventRegistration.reg_id),
+                func.sum(func.cast(EventRegistration.checked_in, Integer)),
+            )
+            .where(EventRegistration.event_id.in_(ids))
+            .group_by(EventRegistration.event_id)
+        ).all()
+    }
+
+    student_id = (
+        current_user.student_profile.student_id if current_user.student_profile else None
+    )
+    return [
+        _decorate(db, event, student_id, aggregate.get(event.event_id, (0, 0)))
+        for event in events
+    ]
+
+
