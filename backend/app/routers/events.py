@@ -421,3 +421,148 @@ def delete_event(
 # ═════════════════════════════════════════════════════════════════════════════
 #  2. STUDENT REGISTRATION
 # ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "/{event_id}/register",
+    response_model=EventTicket,
+    status_code=status.HTTP_201_CREATED,
+    summary="Register for an event and receive a QR ticket (Student)",
+)
+def register_for_event(
+    event_id: int,
+    request: Request,
+    background: BackgroundTasks,
+    db: Session = Depends(get_db),
+    profile: StudentProfile = Depends(get_current_student_profile),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Claim a seat and issue a single-use QR ticket.
+
+    Concurrency
+    -----------
+    The event row is locked with ``SELECT … FOR UPDATE`` *before* the seat count
+    is read. Without that lock two simultaneous requests can both observe the
+    last free seat and both insert, overselling the event — a check-then-act
+    race that no amount of application-level validation can close. Holding the
+    lock for the duration of the transaction serialises registrations for this
+    event only.
+
+    The ``(event_id, student_id)`` unique constraint is the second line of
+    defence: even if two requests somehow reached the insert, the database would
+    reject the duplicate, and that ``IntegrityError`` is translated into a clean
+    409 rather than a 500.
+    """
+    # with_for_update() emits FOR UPDATE on MySQL, which serialises concurrent
+    # registrations for this event and makes the retry below rare. It is only an
+    # optimisation, though — the correctness guarantee is the unique constraint.
+    event = db.execute(
+        select(Event).where(Event.event_id == event_id).with_for_update()
+    ).scalar_one_or_none()
+    if event is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Event {event_id} does not exist")
+
+    if _naive(event.event_date) < _naive(_now()):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This event has already taken place",
+        )
+    if not event.is_open:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Registration for this event is closed",
+        )
+
+    already = db.execute(
+        select(EventRegistration).where(
+            EventRegistration.event_id == event_id,
+            EventRegistration.student_id == profile.student_id,
+        )
+    ).scalar_one_or_none()
+    if already is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"You are already registered for '{event.title}'. "
+                   f"Open your ticket from the event list.",
+        )
+
+    # ── Claim a seat ─────────────────────────────────────────────────────────
+    # Each registration takes an explicit seat number, and the unique constraint
+    # (event_id, seat_no) means the DATABASE rejects a duplicate claim. If two
+    # requests compute the same seat, one insert fails and we simply recompute —
+    # so a lost race costs a retry instead of overselling the event.
+    #
+    # The loop is bounded: with N contenders the worst case is N conflicts, and
+    # anything beyond MAX_SEAT_ATTEMPTS means contention far outside anything a
+    # campus event will see, at which point failing loudly beats spinning.
+    registration: Optional[EventRegistration] = None
+    for attempt in range(MAX_SEAT_ATTEMPTS):
+        seats_taken = int(db.execute(
+            select(func.count(EventRegistration.reg_id))
+            .where(EventRegistration.event_id == event_id)
+        ).scalar_one() or 0)
+
+        if seats_taken >= event.capacity:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"'{event.title}' is full "
+                       f"({seats_taken}/{event.capacity} seats taken)",
+            )
+
+        candidate = EventRegistration(
+            event_id=event_id,
+            student_id=profile.student_id,
+            seat_no=seats_taken + 1,
+            qr_token=generate_tracking_token("EVT"),
+            checked_in=False,
+        )
+        savepoint = db.begin_nested()   # so a failed attempt does not kill the txn
+        try:
+            db.add(candidate)
+            db.flush()
+            savepoint.commit()
+            registration = candidate
+            break
+        except IntegrityError:
+            # Either the seat or the (event, student) pair was taken in the
+            # instant between our count and our insert.
+            savepoint.rollback()
+            duplicate = db.execute(
+                select(EventRegistration.reg_id).where(
+                    EventRegistration.event_id == event_id,
+                    EventRegistration.student_id == profile.student_id,
+                )
+            ).scalar_one_or_none()
+            if duplicate is not None:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"You are already registered for '{event.title}'.",
+                )
+            continue   # seat number collided — recount and try the next one
+
+    if registration is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Too many people are registering at once. Please try again.",
+        )
+
+    write_audit_log(db, current_user, "REGISTER_EVENT", "EventRegistration",
+                    registration.reg_id,
+                    f"{event.title} seat {registration.seat_no} ({profile.roll_no})", request)
+    db.commit()
+    db.refresh(registration)
+
+    # Dispatched after the response: the ticket is already on the student's
+    # screen before the mail server is contacted. The email carries the raw
+    # token string as a fallback for a flat battery at the gate.
+    background.add_task(
+        notify_event_registration,
+        current_user.email,
+        event.title,
+        registration.qr_token,
+        event.event_date.strftime("%d %b %Y at %H:%M"),
+        event.venue,
+        registration.seat_no,
+    )
+    return _build_ticket(event, registration, profile)
+
+
