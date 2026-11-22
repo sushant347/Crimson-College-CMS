@@ -580,3 +580,21 @@ def my_registrations(
     ).scalars().all()
 
 
+@router.get("/registrations/{reg_id}/ticket", response_model=EventTicket,
+            summary="Re-issue my QR ticket (Student)")
+def get_ticket(
+    reg_id: int,
+    db: Session = Depends(get_db),
+    profile: StudentProfile = Depends(get_current_student_profile),
+):
+    """Reprint a ticket. The token never changes, so an old printout stays valid."""
+    registration = db.get(EventRegistration, reg_id)
+    if registration is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Registration {reg_id} does not exist")
+    if registration.student_id != profile.student_id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This ticket was not issued to you")
+
+    event = _get_event_or_404(db, registration.event_id)
+    return _build_ticket(event, registration, profile)
+
+
