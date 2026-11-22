@@ -127,3 +127,21 @@ def _get_event_or_404(db: Session, event_id: int) -> Event:
     return event
 
 
+def _registration_counts(db: Session, event_id: int) -> tuple[int, int]:
+    """
+    Return ``(seats_taken, checked_in_count)`` for one event in a single query.
+
+    Counting in SQL rather than loading the registrations keeps this O(1) in
+    transferred rows no matter how large the event is. The composite index
+    ``(event_id, checked_in)`` declared on the model serves exactly this.
+    """
+    row = db.execute(
+        select(
+            func.count(EventRegistration.reg_id),
+            # CAST so the boolean sums portably on both MySQL and SQLite.
+            func.sum(func.cast(EventRegistration.checked_in, Integer)),
+        ).where(EventRegistration.event_id == event_id)
+    ).one()
+    return int(row[0] or 0), int(row[1] or 0)
+
+
