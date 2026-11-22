@@ -598,3 +598,43 @@ def get_ticket(
     return _build_ticket(event, registration, profile)
 
 
+@router.delete("/{event_id}/register", response_model=MessageResponse,
+               summary="Cancel my registration (Student)")
+def cancel_registration(
+    event_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    profile: StudentProfile = Depends(get_current_student_profile),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Release a seat. Refused once the ticket has been used, since the attendee
+    has already been admitted and the record is the attendance evidence.
+    """
+    registration = db.execute(
+        select(EventRegistration).where(
+            EventRegistration.event_id == event_id,
+            EventRegistration.student_id == profile.student_id,
+        )
+    ).scalar_one_or_none()
+    if registration is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="You are not registered for this event",
+        )
+    if registration.checked_in:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="You have already checked in and cannot cancel",
+        )
+
+    write_audit_log(db, current_user, "CANCEL_REGISTRATION", "EventRegistration",
+                    registration.reg_id, f"event={event_id}", request)
+    db.delete(registration)
+    db.commit()
+    return MessageResponse(detail="Registration cancelled and your seat released")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  3. QR CHECK-IN
+# ═════════════════════════════════════════════════════════════════════════════
