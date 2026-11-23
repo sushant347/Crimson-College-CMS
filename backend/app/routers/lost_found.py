@@ -111,3 +111,118 @@ def _to_suggestions(item: LostFoundItem, candidates: List[LostFoundItem]) -> Lis
 # ═════════════════════════════════════════════════════════════════════════════
 #  CREATE  (multipart/form-data)
 # ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "",
+    response_model=LostFoundCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Report a lost or found item, with an optional photo",
+)
+def create_item(
+    request: Request,
+    background: BackgroundTasks,
+    item_type: ItemType = Form(..., alias="type", description="Lost or Found"),
+    title: str = Form(..., max_length=150),
+    description: str = Form(..., min_length=5),
+    category: Optional[str] = Form(default=None, max_length=60),
+    location: Optional[str] = Form(default=None, max_length=120),
+    reported_date: Optional[date_type] = Form(default=None),
+    image: Optional[UploadFile] = File(default=None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Create a listing from ``multipart/form-data``.
+
+    The image is optional. When present it is validated and stored by
+    ``save_upload``: the client filename is thrown away in favour of a UUID, the
+    magic bytes must agree with the extension, and the 5 MB cap is applied while
+    streaming rather than after buffering.
+
+    The file is written **before** the row is inserted, and removed again if the
+    insert fails — so the two never disagree. The response carries any plausible
+    counterpart listings found within the ±14 day window.
+    """
+    if reported_date is None:
+        reported_date = date_type.today()
+    if reported_date > date_type.today():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An item cannot be reported with a future date",
+        )
+
+    image_url: Optional[str] = None
+    if image is not None and image.filename:
+        image_url = save_upload(
+            image,
+            "images",
+            allowed_extensions=IMAGE_EXTENSIONS,
+            max_bytes=MAX_IMAGE_BYTES,
+            verify_image=True,
+        )
+
+    item = LostFoundItem(
+        reported_by=current_user.user_id,
+        type=item_type,
+        title=title.strip(),
+        category=category.strip() if category else None,
+        description=description.strip(),
+        location=location.strip() if location else None,
+        image_url=image_url,
+        status=ItemStatus.OPEN,
+        reported_date=reported_date,
+    )
+    db.add(item)
+    try:
+        db.flush()
+        write_audit_log(db, current_user, "REPORT_ITEM", "LostFoundItem", item.item_id,
+                        f"{item_type.value}: {item.title}", request)
+        db.commit()
+    except Exception:
+        db.rollback()
+        # Do not leave the uploaded file behind if the row never landed.
+        if image_url:
+            delete_upload(image_url)
+        raise
+    db.refresh(item)
+
+    matches = find_potential_matches(db, item)
+    suggestions = _to_suggestions(item, matches)
+
+    # Tell the people on the other side of each match, off the request path.
+    # Someone who reported a loss a week ago is not watching the board; an email
+    # is the only way they learn their item has turned up.
+    for candidate in matches:
+        if candidate.reporter is not None and candidate.reporter.email:
+            background.add_task(
+                notify_lost_found_match,
+                candidate.reporter.email,
+                candidate.title,
+                item.title,
+                item.location,
+            )
+
+    if suggestions:
+        counterpart = "loss report" if item_type == ItemType.FOUND else "found listing"
+        message = (
+            f"Listing published. {len(suggestions)} possible {counterpart}"
+            f"{'s' if len(suggestions) != 1 else ''} found in the last "
+            f"{MATCH_WINDOW_DAYS} days — check the suggestions below."
+        )
+    else:
+        message = (
+            f"Listing published. No matching reports in the last "
+            f"{MATCH_WINDOW_DAYS} days; you will need to check back."
+        )
+
+    return LostFoundCreateResponse(
+        item=LostFoundResponse.model_validate(item),
+        match_count=len(suggestions),
+        match_window_days=MATCH_WINDOW_DAYS,
+        suggested_matches=suggestions,
+        message=message,
+    )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  READ
+# ═════════════════════════════════════════════════════════════════════════════
