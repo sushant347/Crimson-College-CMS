@@ -286,3 +286,32 @@ def get_item(item_id: int, db: Session = Depends(get_db), _: User = Depends(get_
     return _get_item_or_404(db, item_id)
 
 
+@router.get(
+    "/{item_id}/matches",
+    response_model=List[MatchSuggestion],
+    summary="Suggested matches for a listing",
+)
+def suggest_matches(
+    item_id: int,
+    window_days: int = Query(
+        default=MATCH_WINDOW_DAYS, ge=1, le=90,
+        description="Widen or narrow the date window",
+    ),
+    db: Session = Depends(get_db),
+    _: User = Depends(get_current_user),
+):
+    """
+    Re-run the matcher for an existing listing.
+
+    Open items of the opposite type, in the same category, reported within
+    ±``window_days``, ranked by plausibility. Widening the window is allowed up
+    to 90 days for a cold case.
+    """
+    item = _get_item_or_404(db, item_id)
+    matches = find_potential_matches(db, item, window_days=window_days)
+    return _to_suggestions(item, matches)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  UPDATE / DELETE
+# ═════════════════════════════════════════════════════════════════════════════
