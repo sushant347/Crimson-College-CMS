@@ -226,3 +226,46 @@ def create_item(
 # ═════════════════════════════════════════════════════════════════════════════
 #  READ
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get("", response_model=List[LostFoundResponse], summary="Browse listings")
+def list_items(
+    item_type: Optional[ItemType] = Query(default=None, alias="type"),
+    item_status: Optional[ItemStatus] = Query(default=None, alias="status"),
+    category: Optional[str] = Query(default=None, max_length=60),
+    search: Optional[str] = Query(default=None, max_length=100),
+    mine: bool = Query(default=False, description="Only listings I reported"),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=300),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Browse the board. Listings are public to every authenticated user, because
+    reuniting an item requires the owner to be able to find it.
+    """
+    stmt = select(LostFoundItem).options(selectinload(LostFoundItem.reporter))
+
+    if item_type is not None:
+        stmt = stmt.where(LostFoundItem.type == item_type)
+    if item_status is not None:
+        stmt = stmt.where(LostFoundItem.status == item_status)
+    if category:
+        stmt = stmt.where(LostFoundItem.category == category)
+    if mine:
+        stmt = stmt.where(LostFoundItem.reported_by == current_user.user_id)
+    if search:
+        pattern = f"%{search}%"
+        stmt = stmt.where(
+            or_(
+                LostFoundItem.title.ilike(pattern),
+                LostFoundItem.description.ilike(pattern),
+                LostFoundItem.location.ilike(pattern),
+                LostFoundItem.category.ilike(pattern),
+            )
+        )
+
+    return db.execute(
+        stmt.order_by(LostFoundItem.reported_date.desc(), LostFoundItem.created_at.desc())
+        .offset(skip).limit(limit)
+    ).scalars().all()
+
+
