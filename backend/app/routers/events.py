@@ -869,3 +869,62 @@ def event_registrations(
     return db.execute(stmt.order_by(EventRegistration.registered_at)).scalars().all()
 
 
+@router.get("/{event_id}/stats", response_model=EventStats,
+            summary="Event statistics (Teacher / Faculty / Admin)")
+def event_stats(
+    event_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(organizer_or_above),
+):
+    """
+    Registration and turnout figures for the organizer dashboard.
+
+    The department and semester breakdowns are produced by ``GROUP BY`` over the
+    join to ``student_profiles``, not by counting in Python.
+    """
+    event = _get_event_or_404(db, event_id)
+    seats_taken, checked_in_count = _registration_counts(db, event_id)
+
+    by_department = [
+        CountByLabel(label=str(row[0]), value=float(row[1]))
+        for row in db.execute(
+            select(StudentProfile.department, func.count(EventRegistration.reg_id))
+            .join(StudentProfile,
+                  StudentProfile.student_id == EventRegistration.student_id)
+            .where(EventRegistration.event_id == event_id)
+            .group_by(StudentProfile.department)
+            .order_by(StudentProfile.department)
+        ).all()
+    ]
+
+    by_semester = [
+        CountByLabel(label=f"Semester {row[0]}", value=float(row[1]))
+        for row in db.execute(
+            select(StudentProfile.semester, func.count(EventRegistration.reg_id))
+            .join(StudentProfile,
+                  StudentProfile.student_id == EventRegistration.student_id)
+            .where(EventRegistration.event_id == event_id)
+            .group_by(StudentProfile.semester)
+            .order_by(StudentProfile.semester)
+        ).all()
+    ]
+
+    return EventStats(
+        event_id=event.event_id,
+        title=event.title,
+        venue=event.venue,
+        event_date=event.event_date,
+        capacity=event.capacity,
+        seats_taken=seats_taken,
+        seats_left=max(event.capacity - seats_taken, 0),
+        fill_percentage=_percent(seats_taken, event.capacity),
+        checked_in_count=checked_in_count,
+        not_arrived_count=max(seats_taken - checked_in_count, 0),
+        attendance_rate=_percent(checked_in_count, seats_taken),
+        is_open=event.is_open,
+        is_past=_naive(event.event_date) < _naive(_now()),
+        registrations_by_department=by_department,
+        registrations_by_semester=by_semester,
+    )
+
+
