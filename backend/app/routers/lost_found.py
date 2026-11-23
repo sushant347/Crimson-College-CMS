@@ -88,3 +88,26 @@ def _assert_can_modify(item: LostFoundItem, user: User) -> None:
     )
 
 
+def _to_suggestions(item: LostFoundItem, candidates: List[LostFoundItem]) -> List[MatchSuggestion]:
+    """Convert scored candidates into the response shape."""
+    return [
+        MatchSuggestion(
+            item_id=candidate.item_id,
+            type=candidate.type,
+            title=candidate.title,
+            category=candidate.category,
+            description=candidate.description,
+            location=candidate.location,
+            image_url=candidate.image_url,
+            reported_date=candidate.reported_date,
+            reporter_email=candidate.reporter.email if candidate.reporter else None,
+            match_score=score,
+            days_apart=abs((candidate.reported_date - item.reported_date).days),
+        )
+        for candidate, score in annotate_scores(item, candidates)
+    ]
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  CREATE  (multipart/form-data)
+# ═════════════════════════════════════════════════════════════════════════════
