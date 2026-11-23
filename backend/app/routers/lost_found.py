@@ -281,3 +281,8 @@ def list_categories(db: Session = Depends(get_db), _: User = Depends(get_current
     return [row for row in rows if row]
 
 
+@router.get("/{item_id}", response_model=LostFoundResponse, summary="Get one listing")
+def get_item(item_id: int, db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    return _get_item_or_404(db, item_id)
+
+
