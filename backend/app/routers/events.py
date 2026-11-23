@@ -759,3 +759,55 @@ def verify_checkin(
     )
 
 
+@router.post(
+    "/verify-checkin/preview",
+    response_model=EventCheckInResponse,
+    summary="Look up a ticket without admitting (Teacher / Faculty / Admin)",
+)
+def preview_ticket(
+    payload: EventCheckInRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(organizer_or_above),
+):
+    """
+    Read-only inspection of a token.
+
+    Useful when staff need to answer "is this ticket genuine?" without spending
+    it — for instance at a help desk away from the door.
+    """
+    registration = db.execute(
+        select(EventRegistration)
+        .options(
+            selectinload(EventRegistration.student),
+            selectinload(EventRegistration.event),
+        )
+        .where(EventRegistration.qr_token == payload.qr_token.strip())
+    ).scalar_one_or_none()
+
+    if registration is None:
+        return EventCheckInResponse(
+            valid=False, reason=REASON_UNKNOWN,
+            message="Ticket not recognised.",
+        )
+
+    event = registration.event
+    student = registration.student
+    return EventCheckInResponse(
+        valid=not registration.checked_in,
+        reason=REASON_ALREADY_USED if registration.checked_in else REASON_APPROVED,
+        message=(
+            "Valid, not yet used." if not registration.checked_in
+            else "Genuine ticket, but it has already been used."
+        ),
+        reg_id=registration.reg_id,
+        student_name=student.full_name if student else None,
+        roll_no=student.roll_no if student else None,
+        department=student.department if student else None,
+        event_id=event.event_id if event else None,
+        event_title=event.title if event else None,
+        event_venue=event.venue if event else None,
+        capacity=event.capacity if event else None,
+        checked_in_at=registration.checked_in_at,
+    )
+
+
