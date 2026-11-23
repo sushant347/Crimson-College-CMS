@@ -638,3 +638,124 @@ def cancel_registration(
 # ═════════════════════════════════════════════════════════════════════════════
 #  3. QR CHECK-IN
 # ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "/verify-checkin",
+    response_model=EventCheckInResponse,
+    summary="Verify a scanned ticket and admit the attendee (Teacher / Faculty / Admin)",
+)
+def verify_checkin(
+    payload: EventCheckInRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(organizer_or_above),
+):
+    """
+    Scan-and-admit. This is the single write path for attendance at the door.
+
+    Outcomes, all returned with **HTTP 200** and distinguished by ``reason``:
+
+    ``approved``             the token is valid and unused — ``checked_in`` flips
+                            to True and ``checked_in_at`` is stamped.
+    ``already_used``         the token has been scanned before. **Rejected**,
+                            with the original scan time reported so the gate
+                            staff can see when it was used. This is what stops
+                            one ticket admitting a queue of people.
+    ``unknown_token``        nothing matches — a forged, mistyped or foreign
+                            token.
+    ``registration_closed``  the event was cancelled after the ticket was issued.
+
+    A rejected scan is a *normal* outcome at a door, not a client error, so it
+    is not an HTTP 4xx: the scanner UI needs to render a red verdict and stay on
+    the same screen, not handle an exception. Genuine authorisation failures
+    (a Student hitting this route) still raise 403.
+
+    The check-in is written inside one transaction together with its audit-log
+    entry, so the door log can never disagree with the registration state.
+    """
+    token = payload.qr_token.strip()
+
+    registration = db.execute(
+        select(EventRegistration)
+        .options(
+            selectinload(EventRegistration.student),
+            selectinload(EventRegistration.event),
+        )
+        .where(EventRegistration.qr_token == token)
+    ).scalar_one_or_none()
+
+    # ── Unknown token ────────────────────────────────────────────────────────
+    if registration is None:
+        return EventCheckInResponse(
+            valid=False,
+            reason=REASON_UNKNOWN,
+            message="REJECTED — ticket not recognised. This token does not match "
+                    "any registration.",
+        )
+
+    event = registration.event
+    student = registration.student
+    base = {
+        "reg_id": registration.reg_id,
+        "student_name": student.full_name if student else None,
+        "roll_no": student.roll_no if student else None,
+        "department": student.department if student else None,
+        "event_id": event.event_id if event else None,
+        "event_title": event.title if event else None,
+        "event_venue": event.venue if event else None,
+        "capacity": event.capacity if event else None,
+    }
+
+    # ── Already used — the reuse guard ───────────────────────────────────────
+    if registration.checked_in:
+        seats_taken, checked_in_count = _registration_counts(db, registration.event_id)
+        when = (
+            registration.checked_in_at.strftime("%d %b %Y at %H:%M")
+            if registration.checked_in_at else "an earlier time"
+        )
+        return EventCheckInResponse(
+            valid=False,
+            reason=REASON_ALREADY_USED,
+            message=f"REJECTED — this ticket was already used on {when}. "
+                    f"One ticket admits one person.",
+            checked_in_at=registration.checked_in_at,
+            checked_in_count=checked_in_count,
+            seats_taken=seats_taken,
+            **base,
+        )
+
+    # ── Event cancelled after issue ──────────────────────────────────────────
+    if event is not None and not event.is_open and _naive(event.event_date) > _naive(_now()):
+        seats_taken, checked_in_count = _registration_counts(db, registration.event_id)
+        return EventCheckInResponse(
+            valid=False,
+            reason=REASON_CLOSED,
+            message=f"REJECTED — registration for '{event.title}' has been closed "
+                    f"by the organizer.",
+            checked_in_count=checked_in_count,
+            seats_taken=seats_taken,
+            **base,
+        )
+
+    # ── Approve ──────────────────────────────────────────────────────────────
+    registration.checked_in = True
+    registration.checked_in_at = _now()
+    write_audit_log(
+        db, current_user, "CHECK_IN", "EventRegistration", registration.reg_id,
+        f"{event.title if event else 'event'} — "
+        f"{student.roll_no if student else 'unknown'}", request,
+    )
+    db.commit()
+    db.refresh(registration)
+
+    seats_taken, checked_in_count = _registration_counts(db, registration.event_id)
+    return EventCheckInResponse(
+        valid=True,
+        reason=REASON_APPROVED,
+        message=f"APPROVED — {student.full_name if student else 'attendee'} admitted.",
+        checked_in_at=registration.checked_in_at,
+        checked_in_count=checked_in_count,
+        seats_taken=seats_taken,
+        **base,
+    )
+
+
