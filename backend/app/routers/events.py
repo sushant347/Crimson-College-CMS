@@ -811,3 +811,42 @@ def preview_ticket(
     )
 
 
+@router.delete(
+    "/registrations/{reg_id}/checkin",
+    response_model=MessageResponse,
+    summary="Undo a mistaken check-in (Faculty / Admin)",
+)
+def undo_checkin(
+    reg_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    Reverse a check-in scanned in error.
+
+    Gated at Faculty rather than Teacher on purpose: if the gate operator could
+    silently un-spend a ticket, the single-use guarantee would be worth nothing.
+    The reversal is recorded in the audit trail, so the door log shows both the
+    original scan and the correction.
+    """
+    registration = db.get(EventRegistration, reg_id)
+    if registration is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, f"Registration {reg_id} does not exist")
+    if not registration.checked_in:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This ticket has not been checked in, so there is nothing to undo",
+        )
+
+    registration.checked_in = False
+    registration.checked_in_at = None
+    write_audit_log(db, current_user, "UNDO_CHECK_IN", "EventRegistration", reg_id,
+                    f"event={registration.event_id}", request)
+    db.commit()
+    return MessageResponse(detail=f"Check-in for registration #{reg_id} reversed")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  4. ORGANIZER VIEWS
+# ═════════════════════════════════════════════════════════════════════════════
