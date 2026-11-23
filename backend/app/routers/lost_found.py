@@ -269,3 +269,15 @@ def list_items(
     ).scalars().all()
 
 
+@router.get("/categories", response_model=List[str], summary="Categories in use")
+def list_categories(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """Distinct categories, so the filter dropdown reflects real data."""
+    rows = db.execute(
+        select(LostFoundItem.category)
+        .where(LostFoundItem.category.is_not(None))
+        .distinct()
+        .order_by(LostFoundItem.category)
+    ).scalars().all()
+    return [row for row in rows if row]
+
+
