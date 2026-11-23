@@ -850,3 +850,22 @@ def undo_checkin(
 # ═════════════════════════════════════════════════════════════════════════════
 #  4. ORGANIZER VIEWS
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get("/{event_id}/registrations", response_model=List[EventRegistrationResponse],
+            summary="Attendee list (Teacher / Faculty / Admin)")
+def event_registrations(
+    event_id: int,
+    checked_in: Optional[bool] = Query(default=None, description="Filter by arrival state"),
+    db: Session = Depends(get_db),
+    _: User = Depends(organizer_or_above),
+):
+    _get_event_or_404(db, event_id)
+    stmt = (
+        select(EventRegistration)
+        .options(selectinload(EventRegistration.student))
+        .where(EventRegistration.event_id == event_id)
+    )
+    if checked_in is not None:
+        stmt = stmt.where(EventRegistration.checked_in.is_(checked_in))
+    return db.execute(stmt.order_by(EventRegistration.registered_at)).scalars().all()
+
+
