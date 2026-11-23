@@ -315,3 +315,24 @@ def suggest_matches(
 # ═════════════════════════════════════════════════════════════════════════════
 #  UPDATE / DELETE
 # ═════════════════════════════════════════════════════════════════════════════
+@router.put("/{item_id}", response_model=LostFoundResponse, summary="Update a listing")
+def update_item(
+    item_id: int,
+    payload: LostFoundUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    item = _get_item_or_404(db, item_id)
+    _assert_can_modify(item, current_user)
+
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields supplied to update")
+
+    for field, value in changes.items():
+        setattr(item, field, value.strip() if isinstance(value, str) else value)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
