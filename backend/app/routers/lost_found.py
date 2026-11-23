@@ -76,3 +76,15 @@ def _get_item_or_404(db: Session, item_id: int) -> LostFoundItem:
     return item
 
 
+def _assert_can_modify(item: LostFoundItem, user: User) -> None:
+    """The reporter may edit their own listing; staff may moderate any."""
+    if item.reported_by == user.user_id:
+        return
+    if user.role in (UserRole.FACULTY, UserRole.ADMIN):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="You did not report this item",
+    )
+
+
