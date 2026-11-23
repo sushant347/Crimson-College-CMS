@@ -928,3 +928,40 @@ def event_stats(
     )
 
 
+@router.get("/{event_id}/checkin-log", response_model=List[CheckInLogEntry],
+            summary="Door log for an event (Teacher / Faculty / Admin)")
+def checkin_log(
+    event_id: int,
+    limit: int = Query(default=200, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(organizer_or_above),
+):
+    """
+    Chronological door log, newest first.
+
+    Built from the registrations themselves rather than replayed from the audit
+    table, because ``checked_in_at`` is the authoritative timestamp; the audit
+    trail additionally records *who* scanned, and is available via
+    ``/api/analytics/audit-logs``.
+    """
+    _get_event_or_404(db, event_id)
+    rows = db.execute(
+        select(EventRegistration)
+        .options(selectinload(EventRegistration.student))
+        .where(
+            EventRegistration.event_id == event_id,
+            EventRegistration.checked_in.is_(True),
+        )
+        .order_by(EventRegistration.checked_in_at.desc())
+        .limit(limit)
+    ).scalars().all()
+
+    return [
+        CheckInLogEntry(
+            at=row.checked_in_at or row.registered_at,
+            roll_no=row.student.roll_no if row.student else None,
+            student_name=row.student.full_name if row.student else None,
+            action="Admitted",
+        )
+        for row in rows
+    ]
