@@ -171,3 +171,60 @@ def get_notice(
 # ═════════════════════════════════════════════════════════════════════════════
 #  WRITE
 # ═════════════════════════════════════════════════════════════════════════════
+@router.post(
+    "",
+    response_model=NoticeResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Publish a targeted notice (Faculty / Admin)",
+)
+def create_notice(
+    payload: NoticeCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """
+    Publish a notice aimed at a role, a department, both, or everyone.
+
+    A Faculty member may only publish into **their own** department. Leaving
+    ``target_dept`` blank as Faculty is interpreted as "my department" rather
+     than "campus-wide", because a department head addressing the whole
+    institution should be a deliberate Admin action, not an omission.
+    """
+    target_dept = payload.target_dept
+
+    if current_user.role == UserRole.FACULTY:
+        if current_user.department:
+            if target_dept is None:
+                target_dept = current_user.department
+            elif target_dept != current_user.department:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"You may only publish notices for your own department "
+                           f"({current_user.department})",
+                )
+
+    notice = Notice(
+        title=payload.title.strip(),
+        body=payload.body.strip(),
+        target_role=payload.target_role,
+        target_dept=target_dept,
+        is_pinned=payload.is_pinned,
+        posted_by=current_user.user_id,
+    )
+    db.add(notice)
+    db.flush()
+
+    audience = " / ".join(
+        filter(None, [
+            notice.target_role.value if notice.target_role else "all roles",
+            notice.target_dept or "all departments",
+        ])
+    )
+    write_audit_log(db, current_user, "PUBLISH", "Notice", notice.notice_id,
+                    f"{notice.title} -> {audience}", request)
+    db.commit()
+    db.refresh(notice)
+    return notice
+
+
