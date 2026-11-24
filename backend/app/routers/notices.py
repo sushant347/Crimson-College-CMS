@@ -88,3 +88,18 @@ def _visible_to(stmt: Select, user: User) -> Select:
     )
 
 
+def _get_notice_or_404(db: Session, notice_id: int) -> Notice:
+    stmt = (
+        select(Notice)
+        .options(selectinload(Notice.author))
+        .where(Notice.notice_id == notice_id)
+    )
+    notice = db.execute(stmt).scalar_one_or_none()
+    if notice is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Notice {notice_id} does not exist",
+        )
+    return notice
+
+
