@@ -211,3 +211,68 @@ def attendance_report(
     return _pdf_response(pdf, "attendance-report.pdf")
 
 
+@router.get(
+    "/complaints",
+    summary="Complaints register report (Teacher / Faculty / Admin)",
+    response_class=StreamingResponse,
+)
+def complaints_report(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    """
+    The complaint register, newest first.
+
+    Teacher/Faculty see complaints assigned to them or filed by their own
+    department — the same rule ``complaints.py``'s ``_apply_visibility``
+    applies to the live listing, so the PDF can never show a staff member
+    more than the screen already does. Admin is unrestricted.
+    """
+    stmt = (
+        select(
+            Complaint.complaint_id,
+            StudentProfile.roll_no,
+            Complaint.category,
+            Complaint.title,
+            Complaint.status,
+            Complaint.created_at,
+        )
+        .join(StudentProfile, StudentProfile.student_id == Complaint.student_id)
+        .order_by(Complaint.created_at.desc())
+        .limit(400)
+    )
+    if current_user.role != UserRole.ADMIN:
+        conditions = [Complaint.assigned_to == current_user.user_id]
+        if current_user.department:
+            conditions.append(StudentProfile.department == current_user.department)
+        stmt = stmt.where(or_(*conditions))
+
+    rows = db.execute(stmt).all()
+
+    table = [
+        (
+            complaint_id,
+            roll_no,
+            getattr(category, "value", category),
+            title[:38],
+            getattr(state, "value", state),
+            created.strftime("%d %b %Y"),
+        )
+        for complaint_id, roll_no, category, title, state, created in rows
+    ]
+    resolved = sum(1 for row in table if row[4] == "Resolved")
+
+    pdf = build_report(
+        "Complaints Report",
+        "All registered complaints",
+        ["ID", "Roll No", "Category", "Title", "Status", "Filed"],
+        table,
+        summary_lines=[
+            f"Total complaints: {len(table)}",
+            f"Resolved: {resolved}",
+            f"Outstanding: {len(table) - resolved}",
+        ],
+    )
+    return _pdf_response(pdf, "complaints-report.pdf")
+
+
