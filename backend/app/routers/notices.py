@@ -68,3 +68,23 @@ def _reader_department(user: User) -> Optional[str]:
     return user.department
 
 
+def _visible_to(stmt: Select, user: User) -> Select:
+    """
+    Apply the targeting rules to a notice query.
+
+    Both clauses are ``OR``-ed against NULL so an untargeted notice always
+    matches, and they are ``AND``-ed together so ``(Student, BCA)`` requires the
+    reader to satisfy *both* facets.
+    """
+    stmt = stmt.where(
+        or_(Notice.target_role.is_(None), Notice.target_role == user.role)
+    )
+    department = _reader_department(user)
+    if department is None:
+        # No department to match on — only global notices are legible.
+        return stmt.where(Notice.target_dept.is_(None))
+    return stmt.where(
+        or_(Notice.target_dept.is_(None), Notice.target_dept == department)
+    )
+
+
