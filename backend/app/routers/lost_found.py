@@ -336,3 +336,30 @@ def update_item(
     return item
 
 
+@router.put("/{item_id}/image", response_model=LostFoundResponse,
+            summary="Replace a listing's photo")
+def replace_image(
+    item_id: int,
+    image: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Swap the photo, deleting the previous file so uploads do not accumulate."""
+    item = _get_item_or_404(db, item_id)
+    _assert_can_modify(item, current_user)
+
+    previous = item.image_url
+    item.image_url = save_upload(
+        image, "images",
+        allowed_extensions=IMAGE_EXTENSIONS,
+        max_bytes=MAX_IMAGE_BYTES,
+        verify_image=True,
+    )
+    db.commit()
+    db.refresh(item)
+
+    if previous:
+        delete_upload(previous)
+    return item
+
+
