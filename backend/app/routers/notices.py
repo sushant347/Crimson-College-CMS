@@ -153,3 +153,21 @@ def list_notices(
     return db.execute(stmt.order_by(*order).offset(skip).limit(limit)).scalars().all()
 
 
+@router.get("/{notice_id}", response_model=NoticeResponse, summary="Read one notice")
+def get_notice(
+    notice_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    notice = _get_notice_or_404(db, notice_id)
+    if not _can_read(notice, current_user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This notice is not addressed to you",
+        )
+    return notice
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  WRITE
+# ═════════════════════════════════════════════════════════════════════════════
