@@ -149,3 +149,65 @@ def system_summary_pdf(
 # ═════════════════════════════════════════════════════════════════════════════
 #  OPERATIONAL REPORTS
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get(
+    "/attendance",
+    summary="Subject-wise attendance report (Teacher / Faculty / Admin)",
+    response_class=StreamingResponse,
+)
+def attendance_report(
+    days: Optional[int] = Query(default=None, ge=1, le=365),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(staff_or_above),
+):
+    """
+    Classes held, attended and the resulting percentage, per subject.
+
+    Teacher/Faculty are confined to their own department, the same rule
+    complaints.py/notices.py apply — otherwise this PDF would hand a
+    department head campus-wide figures the live dashboard already hides
+    from them. A staff account with no department set fails closed to an
+    empty report. Admin is unrestricted.
+    """
+    stmt = (
+        select(
+            Subject.code,
+            Subject.name,
+            func.count(Attendance.attendance_id),
+            func.sum(PRESENT_CASE),
+        )
+        .join(Attendance, Attendance.subject_id == Subject.subject_id)
+        .group_by(Subject.subject_id, Subject.code, Subject.name)
+        .order_by(Subject.code)
+    )
+    if days is not None:
+        stmt = stmt.where(Attendance.date >= date.today() - timedelta(days=days))
+    if current_user.role in (UserRole.TEACHER, UserRole.FACULTY):
+        if current_user.department:
+            stmt = stmt.where(Subject.department == current_user.department)
+        else:
+            stmt = stmt.where(false())
+
+    rows = db.execute(stmt).all()
+    table = []
+    below = 0
+    for code, name, held, present in rows:
+        held, present = int(held or 0), int(present or 0)
+        percentage = round(present / held * 100, 1) if held else 0.0
+        if percentage < settings.ATTENDANCE_THRESHOLD:
+            below += 1
+        table.append((code, name, held, present, f"{percentage}%"))
+
+    pdf = build_report(
+        "Attendance Report",
+        f"Subject-wise summary{f' — last {days} days' if days else ''}",
+        ["Code", "Subject", "Classes held", "Present", "Percentage"],
+        table,
+        summary_lines=[
+            f"Subjects covered: {len(table)}",
+            f"Eligibility threshold: {settings.ATTENDANCE_THRESHOLD}%",
+            f"Subjects below threshold: {below}",
+        ],
+    )
+    return _pdf_response(pdf, "attendance-report.pdf")
+
+
