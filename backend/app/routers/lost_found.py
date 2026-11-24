@@ -363,3 +363,34 @@ def replace_image(
     return item
 
 
+@router.put("/{item_id}/status", response_model=LostFoundResponse,
+            summary="Mark claimed / returned / closed")
+def set_status(
+    item_id: int,
+    new_status: ItemStatus = Query(..., alias="status"),
+    request: Request = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Move a listing through its lifecycle. Closing it removes it from future match
+    suggestions, which is what stops resolved cases cluttering the board.
+    """
+    item = _get_item_or_404(db, item_id)
+    _assert_can_modify(item, current_user)
+
+    previous = item.status
+    if previous == new_status:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"This listing is already marked {previous.value}",
+        )
+
+    item.status = new_status
+    write_audit_log(db, current_user, "UPDATE_ITEM_STATUS", "LostFoundItem", item_id,
+                    f"{previous.value} -> {new_status.value}", request)
+    db.commit()
+    db.refresh(item)
+    return item
+
+
