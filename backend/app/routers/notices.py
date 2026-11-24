@@ -268,3 +268,21 @@ def update_notice(
     return notice
 
 
+@router.delete("/{notice_id}", response_model=MessageResponse,
+               summary="Delete a notice (Faculty / Admin)")
+def delete_notice(
+    notice_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    notice = _get_notice_or_404(db, notice_id)
+    if current_user.role == UserRole.FACULTY and notice.posted_by != current_user.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You did not publish this notice",
+        )
+    write_audit_log(db, current_user, "DELETE", "Notice", notice_id, notice.title, request)
+    db.delete(notice)
+    db.commit()
+    return MessageResponse(detail="Notice deleted")
