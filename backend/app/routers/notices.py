@@ -117,3 +117,39 @@ def _can_read(notice: Notice, user: User) -> bool:
 # ═════════════════════════════════════════════════════════════════════════════
 #  READ
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get("", response_model=List[NoticeResponse], summary="Notices addressed to me")
+def list_notices(
+    all_notices: bool = Query(
+        default=False, description="Faculty/Admin: ignore targeting and see every notice"
+    ),
+    pinned_first: bool = Query(default=True),
+    search: Optional[str] = Query(default=None, max_length=100),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Notices the caller is entitled to read, pinned items first.
+
+    ``all_notices=true`` is honoured only for Faculty and Admin; for anyone else
+    the flag is ignored rather than rejected, so a crafted request cannot widen
+    a student's view.
+    """
+    stmt = select(Notice).options(selectinload(Notice.author))
+
+    is_privileged = current_user.role in (UserRole.FACULTY, UserRole.ADMIN)
+    if not (all_notices and is_privileged):
+        stmt = _visible_to(stmt, current_user)
+
+    if search:
+        pattern = f"%{search}%"
+        stmt = stmt.where(or_(Notice.title.ilike(pattern), Notice.body.ilike(pattern)))
+
+    order = [Notice.created_at.desc()]
+    if pinned_first:
+        order.insert(0, Notice.is_pinned.desc())
+
+    return db.execute(stmt.order_by(*order).offset(skip).limit(limit)).scalars().all()
+
+
