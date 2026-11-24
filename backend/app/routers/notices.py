@@ -228,3 +228,43 @@ def create_notice(
     return notice
 
 
+@router.put("/{notice_id}", response_model=NoticeResponse,
+            summary="Edit a notice (Faculty / Admin)")
+def update_notice(
+    notice_id: int,
+    payload: NoticeUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(faculty_or_above),
+):
+    """A Faculty member may edit only their own notices; an Admin may edit any."""
+    notice = _get_notice_or_404(db, notice_id)
+    if current_user.role == UserRole.FACULTY and notice.posted_by != current_user.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You did not publish this notice",
+        )
+
+    changes = payload.model_dump(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No fields supplied to update")
+
+    if (
+        current_user.role == UserRole.FACULTY
+        and changes.get("target_dept") not in (None, current_user.department)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only target your own department",
+        )
+
+    for field, value in changes.items():
+        setattr(notice, field, value.strip() if isinstance(value, str) else value)
+
+    write_audit_log(db, current_user, "UPDATE", "Notice", notice_id,
+                    ", ".join(sorted(changes)), request)
+    db.commit()
+    db.refresh(notice)
+    return notice
+
+
