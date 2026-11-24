@@ -103,3 +103,17 @@ def _get_notice_or_404(db: Session, notice_id: int) -> Notice:
     return notice
 
 
+def _can_read(notice: Notice, user: User) -> bool:
+    """Same rule as `_visible_to`, evaluated against a single loaded row."""
+    if user.role in (UserRole.FACULTY, UserRole.ADMIN):
+        return True
+    if notice.target_role is not None and notice.target_role != user.role:
+        return False
+    if notice.target_dept is not None:
+        return notice.target_dept == _reader_department(user)
+    return True
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  READ
+# ═════════════════════════════════════════════════════════════════════════════
