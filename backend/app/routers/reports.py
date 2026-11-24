@@ -76,3 +76,76 @@ def _pdf_response(payload: bytes, filename: str) -> StreamingResponse:
 # ═════════════════════════════════════════════════════════════════════════════
 #  SYSTEM SUMMARY  (the administrator's report)
 # ═════════════════════════════════════════════════════════════════════════════
+@router.get(
+    "/system-summary",
+    summary="System summary report as a PDF (Admin)",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"application/pdf": {}}, "description": "PDF document"}},
+)
+def system_summary_pdf(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+):
+    """
+    Every headline figure for the institution, as a flat printable PDF.
+
+    The numbers come from ``build_system_summary``, the same function that backs
+    ``GET /api/analytics/system-summary`` — so the PDF and the dashboard can
+    never quote different values for the same metric. Each figure is a SQL
+    aggregate; no table is loaded into memory to be counted.
+    """
+    summary = build_system_summary(db)
+
+    sections: Sequence[Tuple[str, List[Tuple[str, object]]]] = [
+        ("User accounts", [
+            ("Total users", summary.total_users),
+            ("Students", summary.total_students),
+            ("Teachers", summary.total_teachers),
+            ("Faculty", summary.total_faculty),
+            ("Administrators", summary.total_admins),
+            ("Active accounts", summary.active_users),
+            ("Deactivated accounts", summary.inactive_users),
+        ]),
+        ("Academics", [
+            ("Subjects offered", summary.total_subjects),
+            ("Assignments posted", summary.total_assignments),
+            ("Attendance records", summary.attendance_records),
+            ("Average attendance", f"{summary.average_attendance}%"),
+            ("Attendance threshold", f"{settings.ATTENDANCE_THRESHOLD}%"),
+            ("Results published", summary.published_results),
+            ("Results awaiting approval", summary.pending_results),
+        ]),
+        ("Complaints", [
+            ("Total complaints", summary.total_complaints),
+            ("Unresolved", summary.unresolved_complaints),
+            ("Resolved", summary.resolved_complaints),
+            (
+                "Resolution rate",
+                f"{round(summary.resolved_complaints / summary.total_complaints * 100, 2)}%"
+                if summary.total_complaints else "n/a",
+            ),
+        ]),
+        ("Events", [
+            ("Events held", summary.total_events),
+            ("Total registrations", summary.total_registrations),
+            ("Checked in at the door", summary.total_checked_in),
+            (
+                "Turnout rate",
+                f"{round(summary.total_checked_in / summary.total_registrations * 100, 2)}%"
+                if summary.total_registrations else "n/a",
+            ),
+        ]),
+        ("Lost & Found", [
+            ("Open listings", summary.lost_found_open),
+            ("Items returned", summary.lost_found_returned),
+        ]),
+    ]
+
+    pdf = build_system_summary_pdf(summary, sections)
+    stamp = summary.generated_at.strftime("%Y%m%d-%H%M")
+    return _pdf_response(pdf, f"campus-hub-system-summary-{stamp}.pdf")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  OPERATIONAL REPORTS
+# ═════════════════════════════════════════════════════════════════════════════
