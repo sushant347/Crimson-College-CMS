@@ -394,3 +394,26 @@ def set_status(
     return item
 
 
+@router.delete("/{item_id}", response_model=MessageResponse, summary="Remove a listing")
+def delete_item(
+    item_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Deletes the row and its uploaded photo together."""
+    item = _get_item_or_404(db, item_id)
+    if item.reported_by != current_user.user_id and current_user.role != UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You did not report this item",
+        )
+
+    image_url = item.image_url
+    write_audit_log(db, current_user, "DELETE", "LostFoundItem", item_id, item.title, request)
+    db.delete(item)
+    db.commit()
+
+    if image_url:
+        delete_upload(image_url)
+    return MessageResponse(detail="Listing removed")
