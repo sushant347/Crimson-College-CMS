@@ -109,3 +109,28 @@ def list_users(
     return db.execute(stmt).scalars().all()
 
 
+@router.get("/role-counts", summary="Account counts per role (Faculty / Admin)")
+def user_role_counts(
+    department: Optional[str] = Query(default=None, max_length=80),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_or_faculty),
+):
+    """
+    Totals per role, independent of any list filter or page size.
+
+    This is what the summary cards on the User management screen read.
+    Computing them from an already-filtered, already-paginated page of rows
+    is what made the Teacher/Faculty/Admin cards read 0 the moment the Role
+    filter was set to Student — the other roles were simply never fetched.
+    A single ``GROUP BY`` gives every card its true count in one query.
+    """
+    stmt = select(User.role, func.count(User.user_id))
+    stmt = _scope_by_department(stmt, current_user, department)
+    stmt = stmt.group_by(User.role)
+
+    counts = {r.value: 0 for r in UserRole}
+    for role, count in db.execute(stmt).all():
+        counts[role.value if hasattr(role, "value") else str(role)] = int(count)
+    return counts
+
+
