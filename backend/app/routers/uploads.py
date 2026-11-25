@@ -32,3 +32,13 @@ def upload_image(file: UploadFile = File(...), _: User = Depends(get_current_use
     return {"url": save_upload(file, "images", allowed_extensions=IMAGE_EXTENSIONS)}
 
 
+@router.post("/document", summary="Upload a document")
+def upload_document(file: UploadFile = File(...), _: User = Depends(get_current_user)):
+    return {"url": save_upload(
+        file, "documents",
+        allowed_extensions=DOCUMENT_EXTENSIONS,
+        max_bytes=MAX_DOCUMENT_BYTES,
+        verify_image=False,
+    )}
+
+
