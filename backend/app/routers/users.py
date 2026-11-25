@@ -173,3 +173,13 @@ def create_user(
     return user
 
 
+@router.get("/teachers", response_model=List[UserResponse], summary="List teachers")
+def list_teachers(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
+    """Available to any authenticated user — needed to populate subject forms."""
+    return db.execute(
+        select(User)
+        .where(User.role.in_([UserRole.TEACHER, UserRole.FACULTY]), User.is_active.is_(True))
+        .order_by(User.email)
+    ).scalars().all()
+
+
