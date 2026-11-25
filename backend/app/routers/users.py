@@ -236,3 +236,22 @@ def update_my_profile(
     return profile
 
 
+@router.get("/{user_id}", response_model=UserWithProfile, summary="Get one user")
+def get_user(user_id: int, db: Session = Depends(get_db),
+             current_user: User = Depends(require_admin_or_faculty)):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+
+    if current_user.role == UserRole.FACULTY:
+        target_department = user.department or (
+            user.student_profile.department if user.student_profile else None
+        )
+        if not current_user.department or target_department != current_user.department:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This user is outside your department",
+            )
+    return user
+
+
