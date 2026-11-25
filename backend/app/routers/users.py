@@ -218,3 +218,8 @@ def list_students(
     return db.execute(stmt.order_by(StudentProfile.roll_no)).scalars().all()
 
 
+@router.get("/me/profile", response_model=StudentProfileResponse, summary="My student profile")
+def my_profile(profile: StudentProfile = Depends(get_current_student_profile)):
+    return profile
+
+
