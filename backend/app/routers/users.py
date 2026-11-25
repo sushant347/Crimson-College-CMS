@@ -223,3 +223,16 @@ def my_profile(profile: StudentProfile = Depends(get_current_student_profile)):
     return profile
 
 
+@router.put("/me/profile", response_model=StudentProfileResponse, summary="Update my profile")
+def update_my_profile(
+    payload: StudentProfileUpdate,
+    db: Session = Depends(get_db),
+    profile: StudentProfile = Depends(get_current_student_profile),
+):
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(profile, field, value)
+    db.commit()
+    db.refresh(profile)
+    return profile
+
+
