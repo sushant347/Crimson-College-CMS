@@ -183,3 +183,38 @@ def list_teachers(db: Session = Depends(get_db), _: User = Depends(get_current_u
     ).scalars().all()
 
 
+@router.get("/students", response_model=List[StudentProfileResponse],
+            summary="List student profiles (Teacher / Faculty / Admin)")
+def list_students(
+    department: Optional[str] = None,
+    semester: Optional[int] = Query(default=None, ge=1, le=8),
+    search: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_staff),
+):
+    """
+    Roll numbers, phone numbers and full names for every matching student —
+    PII a plain Student has no business reading about their classmates, so
+    this now requires staff. Teacher/Faculty are further confined to their
+    own department, the same rule complaints.py/notices.py apply; a staff
+    account with no department set fails closed to nothing. Admin is
+    unrestricted.
+    """
+    stmt = select(StudentProfile)
+    if current_user.role in (UserRole.TEACHER, UserRole.FACULTY):
+        if not current_user.department:
+            stmt = stmt.where(false())
+        else:
+            stmt = stmt.where(StudentProfile.department == current_user.department)
+    if department:
+        stmt = stmt.where(StudentProfile.department == department)
+    if semester:
+        stmt = stmt.where(StudentProfile.semester == semester)
+    if search:
+        stmt = stmt.where(
+            StudentProfile.full_name.ilike(f"%{search}%")
+            | StudentProfile.roll_no.ilike(f"%{search}%")
+        )
+    return db.execute(stmt.order_by(StudentProfile.roll_no)).scalars().all()
+
+
