@@ -333,3 +333,53 @@ def events_report(
     return _pdf_response(pdf, "event-participation-report.pdf")
 
 
+@router.get(
+    "/my-result",
+    summary="My academic result as a PDF (Student)",
+    response_class=StreamingResponse,
+)
+def my_result_report(
+    db: Session = Depends(get_db),
+    profile: StudentProfile = Depends(get_current_student_profile),
+):
+    """
+    The caller's own published results.
+
+    Unpublished marks are excluded by the query, so a student cannot obtain a
+    provisional grade by downloading the PDF instead of reading the screen.
+    """
+    rows = db.execute(
+        select(Subject.code, Subject.name, Result.exam_type, Result.marks, Result.max_marks)
+        .join(Result, Result.subject_id == Subject.subject_id)
+        .where(Result.student_id == profile.student_id, Result.is_published.is_(True))
+        .order_by(Subject.code)
+    ).all()
+
+    table = [
+        (
+            code,
+            name[:26],
+            getattr(exam, "value", exam),
+            marks,
+            max_marks,
+            f"{round(marks / max_marks * 100, 1)}%" if max_marks else "—",
+        )
+        for code, name, exam, marks, max_marks in rows
+    ]
+    average = (
+        round(sum(row[3] / row[4] * 100 for row in table) / len(table), 2) if table else 0
+    )
+
+    pdf = build_report(
+        "Academic Result",
+        f"{profile.full_name} · {profile.roll_no}",
+        ["Code", "Subject", "Exam", "Marks", "Out of", "Percentage"],
+        table,
+        summary_lines=[
+            f"Semester: {profile.semester}",
+            f"Department: {profile.department}",
+            f"Entries published: {len(table)}",
+            f"Average: {average}%",
+        ],
+    )
+    return _pdf_response(pdf, f"result-{profile.roll_no}.pdf")
