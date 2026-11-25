@@ -42,3 +42,16 @@ def upload_document(file: UploadFile = File(...), _: User = Depends(get_current_
     )}
 
 
+@router.get("/documents/{filename}", summary="Download an uploaded document")
+def download_document(filename: str, _: User = Depends(get_current_user)):
+    """Serve a document only after the caller has authenticated."""
+    safe_name = Path(filename).name
+    if safe_name != filename or Path(filename).suffix.lower() not in DOCUMENT_EXTENSIONS:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+
+    root = Path(settings.UPLOAD_DIR).resolve()
+    candidate = (root / "documents" / safe_name).resolve()
+    if root not in candidate.parents or not candidate.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+
+    return FileResponse(candidate, filename=safe_name, content_disposition_type="attachment")
