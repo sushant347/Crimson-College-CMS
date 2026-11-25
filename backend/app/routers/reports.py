@@ -276,3 +276,60 @@ def complaints_report(
     return _pdf_response(pdf, "complaints-report.pdf")
 
 
+@router.get(
+    "/events",
+    summary="Event participation report (Faculty / Admin)",
+    response_class=StreamingResponse,
+)
+def events_report(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin_or_faculty),
+):
+    """Registrations against actual check-ins, per event."""
+    checked_in_case = case((EventRegistration.checked_in.is_(True), 1), else_=0)
+    rows = db.execute(
+        select(
+            Event.title,
+            Event.event_date,
+            Event.venue,
+            Event.capacity,
+            func.count(EventRegistration.reg_id),
+            func.sum(checked_in_case),
+        )
+        .outerjoin(EventRegistration, EventRegistration.event_id == Event.event_id)
+        .group_by(Event.event_id, Event.title, Event.event_date, Event.venue, Event.capacity)
+        .order_by(Event.event_date.desc())
+    ).all()
+
+    table = []
+    total_registrations = total_checked_in = 0
+    for title, event_date, venue, capacity, registrations, checked_in in rows:
+        registrations, checked_in = int(registrations or 0), int(checked_in or 0)
+        total_registrations += registrations
+        total_checked_in += checked_in
+        table.append((
+            title[:30],
+            event_date.strftime("%d %b %Y"),
+            venue[:18],
+            capacity,
+            registrations,
+            checked_in,
+            f"{round(checked_in / registrations * 100, 1)}%" if registrations else "—",
+        ))
+
+    pdf = build_report(
+        "Event Participation Report",
+        "Registrations versus door check-ins",
+        ["Event", "Date", "Venue", "Cap.", "Registered", "Arrived", "Turnout"],
+        table,
+        summary_lines=[
+            f"Events: {len(table)}",
+            f"Total registrations: {total_registrations}",
+            f"Total checked in: {total_checked_in}",
+            f"Overall turnout: "
+            f"{round(total_checked_in / total_registrations * 100, 2) if total_registrations else 0}%",
+        ],
+    )
+    return _pdf_response(pdf, "event-participation-report.pdf")
+
+
