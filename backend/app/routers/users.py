@@ -62,3 +62,50 @@ def _scope_by_department(stmt, current_user: User, requested_department: Optiona
     )
 
 
+@router.get("", response_model=List[UserWithProfile], summary="List users")
+def list_users(
+    role: Optional[UserRole] = None,
+    department: Optional[str] = Query(
+        default=None, max_length=80,
+        description="Admin only: narrow to one department. Faculty is always "
+                    "confined to their own regardless of this value.",
+    ),
+    is_active: Optional[bool] = None,
+    search: Optional[str] = Query(default=None, max_length=100),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=500, ge=1, le=2000),
+    response: Response = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin_or_faculty),
+):
+    """
+    Admin sees every account and may filter by department. Faculty is
+    confined to their own department — the same rule complaints.py/notices.py
+    apply. Role and department filters combine (AND), so an Admin can ask for
+    e.g. ``department=BCA&role=Student`` to see one department's students, or
+    ``department=BCA&role=Teacher`` for that department's teachers.
+    """
+    stmt = select(User)
+    stmt = _scope_by_department(stmt, current_user, department)
+
+    if role is not None:
+        stmt = stmt.where(User.role == role)
+    if is_active is not None:
+        stmt = stmt.where(User.is_active == is_active)
+    if search:
+        # Names matter more than addresses to whoever is looking someone up, so
+        # search covers both rather than making them guess the local part.
+        stmt = stmt.where(
+            User.email.ilike(f"%{search}%") | User.full_name.ilike(f"%{search}%")
+        )
+    # The list remains a JSON array for backwards compatibility. The exact
+    # matching total travels in a response header so a paginated UI can decide
+    # whether another page exists without downloading every account.
+    total = int(db.execute(stmt.with_only_columns(func.count(User.user_id)).order_by(None))
+                .scalar_one() or 0)
+    response.headers["X-Total-Count"] = str(total)
+
+    stmt = stmt.order_by(User.created_at.desc(), User.user_id.desc()).offset(skip).limit(limit)
+    return db.execute(stmt).scalars().all()
+
+
