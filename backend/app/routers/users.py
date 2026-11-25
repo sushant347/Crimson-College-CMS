@@ -255,3 +255,28 @@ def get_user(user_id: int, db: Session = Depends(get_db),
     return user
 
 
+@router.put("/{user_id}", response_model=UserResponse, summary="Update a user (Admin)")
+def update_user(
+    user_id: int,
+    payload: UserUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+
+    # An admin must not be able to lock themselves out of the system.
+    if user.user_id == admin.user_id and payload.is_active is False:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You cannot deactivate your own account")
+
+    for field, value in payload.model_dump(exclude_unset=True).items():
+        setattr(user, field, value)
+
+    write_audit_log(db, admin, "UPDATE", "User", user_id, None, request)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
