@@ -134,3 +134,42 @@ def user_role_counts(
     return counts
 
 
+@router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED,
+             summary="Create a user (Admin)")
+def create_user(
+    payload: UserCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    email = payload.email.lower().strip()
+    if db.execute(select(User).where(User.email == email)).scalar_one_or_none():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Email already registered")
+
+    # `users.department` scopes a *staff* member to a programme. A student's
+    # department belongs on their profile, and duplicating it here would give
+    # the two rows a way to disagree.
+    staff_department = (
+        payload.department
+        if payload.role in (UserRole.TEACHER, UserRole.FACULTY)
+        else None
+    )
+    user = User(email=email, password_hash=hash_password(payload.password),
+                role=payload.role, is_active=True,
+                full_name=payload.full_name, department=staff_department)
+    db.add(user)
+    db.flush()
+
+    if payload.role == UserRole.STUDENT and payload.roll_no and payload.full_name:
+        db.add(StudentProfile(
+            user_id=user.user_id, roll_no=payload.roll_no, full_name=payload.full_name,
+            semester=payload.semester or 1, department=payload.department or "General",
+            phone=payload.phone,
+        ))
+
+    write_audit_log(db, admin, "CREATE", "User", user.user_id, f"role={payload.role.value}", request)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
