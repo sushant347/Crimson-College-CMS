@@ -75,3 +75,10 @@ class TokenPayload(BaseModel):
     type: Optional[str] = None
 
 
+class LoginRequest(BaseModel):
+    """Credentials submitted to `POST /auth/login`."""
+
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
