@@ -175,3 +175,11 @@ class UserRegisterRequest(BaseModel):
         return v
 
 
+class UserUpdate(BaseModel):
+    email: Optional[EmailStr] = None
+    role: Optional[UserRole] = None
+    is_active: Optional[bool] = None
+    department: Optional[str] = None
+    full_name: Optional[str] = Field(default=None, max_length=120)
+
+
