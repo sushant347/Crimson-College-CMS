@@ -60,3 +60,9 @@ class Token(BaseModel):
     role: Optional[UserRole] = None
 
 
+class RefreshRequest(BaseModel):
+    """Exchange a refresh token for a fresh access token."""
+
+    refresh_token: Optional[str] = Field(default=None, min_length=10)
+
+
