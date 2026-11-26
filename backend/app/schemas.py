@@ -1,0 +1,46 @@
+"""
+Pydantic v2 schemas — the request/response contract of the API.
+
+Conventions
+-----------
+* ``*Base``     — fields shared by create/update/response.
+* ``*Create``   — what the client may send when creating.
+* ``*Update``   — all fields optional, for PATCH-style partial updates.
+* ``*Response`` — what the API returns; configured with
+  ``from_attributes=True`` so an ORM object can be returned directly.
+
+Security note: ``password_hash`` appears in **no** response schema, so a hash
+can never leak through a route that returns a User.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import List, Optional
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.models import (
+    AttendanceStatus,
+    ComplaintCategory,
+    ComplaintStatus,
+    DayOfWeek,
+    ExamType,
+    ItemStatus,
+    ItemType,
+    UserRole,
+)
+
+ORM = ConfigDict(from_attributes=True)
+
+
+class CountByLabel(BaseModel):
+    """Generic {label, value} pair — the shape every chart in the UI consumes."""
+
+    label: str
+    value: float
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  AUTH & TOKENS
+# ═════════════════════════════════════════════════════════════════════════════
