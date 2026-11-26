@@ -196,3 +196,12 @@ class UserResponse(UserBase):
 # ═════════════════════════════════════════════════════════════════════════════
 #  STUDENT PROFILE
 # ═════════════════════════════════════════════════════════════════════════════
+class StudentProfileBase(BaseModel):
+    roll_no: str = Field(max_length=30)
+    full_name: str = Field(max_length=120)
+    semester: int = Field(ge=1, le=8)
+    department: str = Field(max_length=80)
+    phone: Optional[str] = Field(default=None, max_length=20)
+    batch_year: Optional[int] = None
+
+
