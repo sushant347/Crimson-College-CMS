@@ -111,3 +111,12 @@ class ResetPasswordRequest(BaseModel):
 # ═════════════════════════════════════════════════════════════════════════════
 #  USER
 # ═════════════════════════════════════════════════════════════════════════════
+class UserBase(BaseModel):
+    email: EmailStr
+    role: UserRole = UserRole.STUDENT
+    # Department a staff member oversees; NULL for students and admins.
+    department: Optional[str] = Field(default=None, max_length=80)
+    # The person behind the account. For staff this is the only name there is.
+    full_name: Optional[str] = Field(default=None, max_length=120)
+
+
