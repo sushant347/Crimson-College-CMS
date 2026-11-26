@@ -280,3 +280,31 @@ def update_user(
     return user
 
 
+@router.delete("/{user_id}", response_model=MessageResponse, summary="Delete a user (Admin)")
+def delete_user(
+    user_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_admin),
+):
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "User not found")
+    if user.user_id == admin.user_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "You cannot delete your own account")
+
+    # Guard against removing the last remaining administrator.
+    if user.role == UserRole.ADMIN:
+        admin_count = db.execute(
+            select(func.count()).select_from(User).where(
+                User.role == UserRole.ADMIN, User.is_active.is_(True)
+            )
+        ).scalar_one()
+        if admin_count <= 1:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST,
+                                "Cannot delete the last active administrator")
+
+    write_audit_log(db, admin, "DELETE", "User", user_id, user.email, request)
+    db.delete(user)   # cascades remove the profile and its dependent records
+    db.commit()
+    return MessageResponse(detail="User deleted")
