@@ -93,3 +93,21 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
+class ResetPasswordRequest(BaseModel):
+    """Redeem a reset permit for a new password."""
+
+    token: str = Field(min_length=20, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def password_strength(cls, v: str) -> str:
+        """Same rule as registration — a reset must not be a way to weaken a password."""
+        if not any(c.isalpha() for c in v) or not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one letter and one digit")
+        return v
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  USER
+# ═════════════════════════════════════════════════════════════════════════════
