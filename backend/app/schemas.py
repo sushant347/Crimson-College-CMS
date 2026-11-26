@@ -183,3 +183,16 @@ class UserUpdate(BaseModel):
     full_name: Optional[str] = Field(default=None, max_length=120)
 
 
+class UserResponse(UserBase):
+    """Public representation of a user — never includes the password hash."""
+
+    model_config = ORM
+
+    user_id: int
+    is_active: bool
+    created_at: datetime
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  STUDENT PROFILE
+# ═════════════════════════════════════════════════════════════════════════════
