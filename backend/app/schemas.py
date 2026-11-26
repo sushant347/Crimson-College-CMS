@@ -87,3 +87,9 @@ class PasswordChange(BaseModel):
     new_password: str = Field(min_length=8, max_length=128)
 
 
+class ForgotPasswordRequest(BaseModel):
+    """Ask for a reset link. Always answered identically, existing account or not."""
+
+    email: EmailStr
+
+
