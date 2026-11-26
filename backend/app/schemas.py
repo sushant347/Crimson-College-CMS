@@ -205,3 +205,7 @@ class StudentProfileBase(BaseModel):
     batch_year: Optional[int] = None
 
 
+class StudentProfileCreate(StudentProfileBase):
+    user_id: int
+
+
