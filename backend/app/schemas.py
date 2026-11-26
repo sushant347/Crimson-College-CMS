@@ -44,3 +44,19 @@ class CountByLabel(BaseModel):
 # ═════════════════════════════════════════════════════════════════════════════
 #  AUTH & TOKENS
 # ═════════════════════════════════════════════════════════════════════════════
+class Token(BaseModel):
+    """Response body of a successful login."""
+
+    access_token: Optional[str] = None
+    refresh_token: Optional[str] = Field(
+        default=None,
+        description="Long-lived token, used only to mint new access tokens",
+    )
+    token_type: str = "bearer"
+    expires_in: int = Field(default=3600, description="Access token lifetime in seconds")
+    refresh_expires_in: Optional[int] = Field(
+        default=None, description="Refresh token lifetime in seconds"
+    )
+    role: Optional[UserRole] = None
+
+
