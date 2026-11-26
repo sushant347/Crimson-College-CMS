@@ -66,3 +66,12 @@ class RefreshRequest(BaseModel):
     refresh_token: Optional[str] = Field(default=None, min_length=10)
 
 
+class TokenPayload(BaseModel):
+    """Decoded JWT claims."""
+
+    sub: Optional[str] = None
+    role: Optional[str] = None
+    exp: Optional[int] = None
+    type: Optional[str] = None
+
+
