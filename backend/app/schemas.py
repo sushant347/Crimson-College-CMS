@@ -120,3 +120,31 @@ class UserBase(BaseModel):
     full_name: Optional[str] = Field(default=None, max_length=120)
 
 
+class UserCreate(UserBase):
+    """
+    Admin-facing user creation payload — accepts a role.
+
+    Used only by ``POST /users``, which is gated to Admin callers. It must
+    never back a publicly reachable endpoint: accepting ``role`` from an
+    unauthenticated or self-service caller is a privilege-escalation hole.
+    """
+
+    password: str = Field(min_length=8, max_length=128)
+
+    # Optional student-profile fields — supplied when role is Student so that
+    # registration creates the User and the StudentProfile in one transaction.
+    full_name: Optional[str] = Field(default=None, max_length=120)
+    roll_no: Optional[str] = Field(default=None, max_length=30)
+    semester: Optional[int] = Field(default=None, ge=1, le=8)
+    department: Optional[str] = Field(default=None, max_length=80)
+    phone: Optional[str] = Field(default=None, max_length=20)
+
+    @field_validator("password")
+    @classmethod
+    def password_strength(cls, v: str) -> str:
+        """Reject passwords that are trivially weak."""
+        if not any(c.isalpha() for c in v) or not any(c.isdigit() for c in v):
+            raise ValueError("Password must contain at least one letter and one digit")
+        return v
+
+
