@@ -251,3 +251,7 @@ class SubjectBase(BaseModel):
     teacher_id: Optional[int] = None
 
 
+class SubjectCreate(SubjectBase):
+    pass
+
+
