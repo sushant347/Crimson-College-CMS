@@ -312,3 +312,10 @@ class AttendanceCreate(AttendanceBase):
     pass
 
 
+class AttendanceMarkItem(BaseModel):
+    """One row inside a bulk attendance submission."""
+
+    student_id: int
+    status: AttendanceStatus
+
+
