@@ -209,3 +209,11 @@ class StudentProfileCreate(StudentProfileBase):
     user_id: int
 
 
+class StudentProfileUpdate(BaseModel):
+    full_name: Optional[str] = None
+    semester: Optional[int] = Field(default=None, ge=1, le=8)
+    department: Optional[str] = None
+    phone: Optional[str] = None
+    batch_year: Optional[int] = None
+
+
