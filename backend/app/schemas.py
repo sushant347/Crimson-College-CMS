@@ -255,3 +255,12 @@ class SubjectCreate(SubjectBase):
     pass
 
 
+class SubjectUpdate(BaseModel):
+    name: Optional[str] = None
+    code: Optional[str] = None
+    semester: Optional[int] = Field(default=None, ge=1, le=8)
+    department: Optional[str] = None
+    credit_hours: Optional[int] = Field(default=None, ge=1, le=30)
+    teacher_id: Optional[int] = None
+
+
