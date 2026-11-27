@@ -217,3 +217,11 @@ class StudentProfileUpdate(BaseModel):
     batch_year: Optional[int] = None
 
 
+class StudentProfileResponse(StudentProfileBase):
+    model_config = ORM
+
+    student_id: int
+    user_id: int
+    created_at: datetime
+
+
