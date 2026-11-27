@@ -272,3 +272,12 @@ class SubjectResponse(SubjectBase):
     teacher: Optional[UserResponse] = None
 
 
+class ClassScheduleBase(BaseModel):
+    subject_id: int
+    day_of_week: DayOfWeek
+    time_slot: str = Field(max_length=40, examples=["10:00 - 11:00"])
+    # Room can be omitted on create: the server will auto-assign a canonical
+    # room per (department, semester) if one exists or create one deterministically.
+    room: Optional[str] = Field(default=None, max_length=40)
+
+
