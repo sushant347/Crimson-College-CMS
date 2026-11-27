@@ -238,3 +238,16 @@ class UserWithProfile(UserResponse):
 # ═════════════════════════════════════════════════════════════════════════════
 #  SUBJECT & SCHEDULE
 # ═════════════════════════════════════════════════════════════════════════════
+class SubjectBase(BaseModel):
+    name: str = Field(max_length=120)
+    code: str = Field(max_length=30)
+    semester: int = Field(ge=1, le=8)
+    department: Optional[str] = None
+    # The ceiling has to clear a full-year nursing practical, not a lecture
+    # course: B.Sc.Nursing "Medical Surgical & Geriatric Nursing (P)" carries 22
+    # credits in the published curriculum. A cap of 10 was rejecting real rows
+    # on the way *out*, turning every subject and result listing into a 500.
+    credit_hours: Optional[int] = Field(default=3, ge=1, le=30)
+    teacher_id: Optional[int] = None
+
+
