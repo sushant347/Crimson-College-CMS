@@ -285,3 +285,9 @@ class ClassScheduleCreate(ClassScheduleBase):
     pass
 
 
+class ClassScheduleUpdate(BaseModel):
+    day_of_week: Optional[DayOfWeek] = None
+    time_slot: Optional[str] = None
+    room: Optional[str] = None
+
+
