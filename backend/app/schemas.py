@@ -225,3 +225,9 @@ class StudentProfileResponse(StudentProfileBase):
     created_at: datetime
 
 
+class StudentProfileDetail(StudentProfileResponse):
+    """Profile plus the linked account, for the "my profile" screen."""
+
+    user: Optional[UserResponse] = None
+
+
