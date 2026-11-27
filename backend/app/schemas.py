@@ -291,3 +291,13 @@ class ClassScheduleUpdate(BaseModel):
     room: Optional[str] = None
 
 
+class ClassScheduleResponse(ClassScheduleBase):
+    model_config = ORM
+
+    schedule_id: int
+    subject: Optional[SubjectResponse] = None
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  ATTENDANCE
+# ═════════════════════════════════════════════════════════════════════════════
