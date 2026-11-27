@@ -281,3 +281,7 @@ class ClassScheduleBase(BaseModel):
     room: Optional[str] = Field(default=None, max_length=40)
 
 
+class ClassScheduleCreate(ClassScheduleBase):
+    pass
+
+
