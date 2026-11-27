@@ -264,3 +264,11 @@ class SubjectUpdate(BaseModel):
     teacher_id: Optional[int] = None
 
 
+class SubjectResponse(SubjectBase):
+    model_config = ORM
+
+    subject_id: int
+    created_at: datetime
+    teacher: Optional[UserResponse] = None
+
+
