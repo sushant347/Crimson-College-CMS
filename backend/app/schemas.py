@@ -231,3 +231,10 @@ class StudentProfileDetail(StudentProfileResponse):
     user: Optional[UserResponse] = None
 
 
+class UserWithProfile(UserResponse):
+    student_profile: Optional[StudentProfileResponse] = None
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  SUBJECT & SCHEDULE
+# ═════════════════════════════════════════════════════════════════════════════
