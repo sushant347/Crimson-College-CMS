@@ -301,3 +301,10 @@ class ClassScheduleResponse(ClassScheduleBase):
 # ═════════════════════════════════════════════════════════════════════════════
 #  ATTENDANCE
 # ═════════════════════════════════════════════════════════════════════════════
+class AttendanceBase(BaseModel):
+    student_id: int
+    subject_id: int
+    date: date
+    status: AttendanceStatus = AttendanceStatus.PRESENT
+
+
