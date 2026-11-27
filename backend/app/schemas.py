@@ -308,3 +308,7 @@ class AttendanceBase(BaseModel):
     status: AttendanceStatus = AttendanceStatus.PRESENT
 
 
+class AttendanceCreate(AttendanceBase):
+    pass
+
+
