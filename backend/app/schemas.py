@@ -448,3 +448,22 @@ class SemesterPerformance(BaseModel):
     by_exam_type: List[CountByLabel]
 
 
+class AttendanceSummary(BaseModel):
+    """Per-subject attendance percentage for a single student."""
+
+    subject_id: int
+    subject_name: str
+    subject_code: str
+    total_classes: int
+    attended: int
+    percentage: float
+    below_threshold: bool
+    # Actionable figures: a percentage says where you stand, these say what to do.
+    can_miss: int = Field(default=0, description="Further classes missable while staying eligible")
+    must_attend: int = Field(default=0, description="Consecutive classes needed to recover")
+    note: str = Field(default="", description="One plain sentence a student can act on")
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  RESULT
+# ═════════════════════════════════════════════════════════════════════════════
