@@ -414,3 +414,15 @@ class ExamBreakdown(BaseModel):
     percentage: float
 
 
+class SubjectPerformance(BaseModel):
+    subject_id: int
+    subject_code: str
+    subject_name: str
+    credit_hours: Optional[int] = None
+    obtained: float
+    total: float
+    percentage: float
+    grade: str
+    exams: List[ExamBreakdown]
+
+
