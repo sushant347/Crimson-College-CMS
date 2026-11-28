@@ -327,3 +327,7 @@ class AttendanceBulkCreate(BaseModel):
     records: List[AttendanceMarkItem]
 
 
+class AttendanceUpdate(BaseModel):
+    status: AttendanceStatus
+
+
