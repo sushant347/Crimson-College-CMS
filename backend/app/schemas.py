@@ -467,3 +467,11 @@ class AttendanceSummary(BaseModel):
 # ═════════════════════════════════════════════════════════════════════════════
 #  RESULT
 # ═════════════════════════════════════════════════════════════════════════════
+class ResultBase(BaseModel):
+    student_id: int
+    subject_id: int
+    exam_type: ExamType
+    marks: float = Field(ge=0)
+    max_marks: float = Field(default=100, gt=0)
+
+
