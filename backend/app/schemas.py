@@ -407,3 +407,10 @@ class AttendanceTimeseries(BaseModel):
 
 
 # ── Aggregated academic performance ──────────────────────────────────────────
+class ExamBreakdown(BaseModel):
+    exam_type: ExamType
+    marks: float
+    max_marks: float
+    percentage: float
+
+
