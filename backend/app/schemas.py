@@ -360,3 +360,20 @@ class AttendanceMonthPoint(BaseModel):
     percentage: float
 
 
+class SubjectAttendanceSeries(BaseModel):
+    """A per-subject categorical series with its own date axis."""
+
+    subject_id: int
+    subject_code: str
+    subject_name: str
+    total_classes: int
+    attended: int
+    absent: int
+    percentage: float
+    below_threshold: bool
+    can_miss: int = 0
+    must_attend: int = 0
+    note: str = ""
+    points: List[AttendanceDayPoint]
+
+
