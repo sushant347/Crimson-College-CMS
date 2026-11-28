@@ -350,3 +350,13 @@ class AttendanceDayPoint(BaseModel):
     percentage: float
 
 
+class AttendanceMonthPoint(BaseModel):
+    """One point on the month axis, for the semester trend line."""
+
+    period: str = Field(examples=["2026-07"])
+    present: int
+    absent: int
+    total: int
+    percentage: float
+
+
