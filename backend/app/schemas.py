@@ -484,3 +484,15 @@ class ResultUpdate(BaseModel):
     max_marks: Optional[float] = Field(default=None, gt=0)
 
 
+class ResultPublishRequest(BaseModel):
+    """Faculty-only toggle that makes marks visible to students."""
+
+    is_published: bool = True
+    subject_id: Optional[int] = Field(
+        default=None, description="Publish every result for this subject"
+    )
+    exam_type: Optional[ExamType] = Field(
+        default=None, description="Narrow the bulk publish to one exam type"
+    )
+
+
