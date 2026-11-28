@@ -479,3 +479,8 @@ class ResultCreate(ResultBase):
     pass
 
 
+class ResultUpdate(BaseModel):
+    marks: Optional[float] = Field(default=None, ge=0)
+    max_marks: Optional[float] = Field(default=None, gt=0)
+
+
