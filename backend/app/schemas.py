@@ -377,3 +377,33 @@ class SubjectAttendanceSeries(BaseModel):
     points: List[AttendanceDayPoint]
 
 
+class AttendanceTimeseries(BaseModel):
+    """
+    Attendance shaped for direct consumption by Chart.js.
+
+    * `by_date`     — one point per date across all subjects (line chart)
+    * `by_month`    — semester trend (line chart)
+    * `by_subject`  — categorical breakdown, each with its own series (bar chart)
+    * `status_split`— Present/Absent totals (doughnut chart)
+    """
+
+    student_id: int
+    roll_no: str
+    full_name: str
+    semester: int
+    department: str
+    threshold: int
+    date_from: Optional[date] = None
+    date_to: Optional[date] = None
+    total_classes: int
+    total_present: int
+    total_absent: int
+    overall_percentage: float
+    eligible: bool
+    by_date: List[AttendanceDayPoint]
+    by_month: List[AttendanceMonthPoint]
+    by_subject: List[SubjectAttendanceSeries]
+    status_split: List[CountByLabel]
+
+
+# ── Aggregated academic performance ──────────────────────────────────────────
