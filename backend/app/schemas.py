@@ -340,3 +340,13 @@ class AttendanceResponse(AttendanceBase):
 
 
 # ── Timeseries structures for frontend charting ──────────────────────────────
+class AttendanceDayPoint(BaseModel):
+    """One point on the date axis: how many classes were held and attended."""
+
+    date: date
+    present: int
+    absent: int
+    total: int
+    percentage: float
+
+
