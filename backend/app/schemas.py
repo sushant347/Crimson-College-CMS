@@ -331,3 +331,12 @@ class AttendanceUpdate(BaseModel):
     status: AttendanceStatus
 
 
+class AttendanceResponse(AttendanceBase):
+    model_config = ORM
+
+    attendance_id: int
+    created_at: datetime
+    subject: Optional[SubjectResponse] = None
+
+
+# ── Timeseries structures for frontend charting ──────────────────────────────
