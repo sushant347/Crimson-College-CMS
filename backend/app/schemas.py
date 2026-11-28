@@ -426,3 +426,25 @@ class SubjectPerformance(BaseModel):
     exams: List[ExamBreakdown]
 
 
+class SemesterPerformance(BaseModel):
+    """Aggregated semester report for one student."""
+
+    student_id: int
+    roll_no: str
+    full_name: str
+    semester: int
+    department: str
+    subjects_graded: int
+    total_obtained: float
+    total_max: float
+    overall_percentage: float
+    overall_grade: str
+    best_subject: Optional[str] = None
+    weakest_subject: Optional[str] = None
+    pending_publication: int = Field(
+        default=0, description="Entered but unpublished results (staff view only)"
+    )
+    by_subject: List[SubjectPerformance]
+    by_exam_type: List[CountByLabel]
+
+
