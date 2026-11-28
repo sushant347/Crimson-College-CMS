@@ -475,3 +475,7 @@ class ResultBase(BaseModel):
     max_marks: float = Field(default=100, gt=0)
 
 
+class ResultCreate(ResultBase):
+    pass
+
+
