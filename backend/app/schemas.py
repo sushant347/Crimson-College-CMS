@@ -319,3 +319,11 @@ class AttendanceMarkItem(BaseModel):
     status: AttendanceStatus
 
 
+class AttendanceBulkCreate(BaseModel):
+    """Payload a teacher submits to mark a whole class at once."""
+
+    subject_id: int
+    date: date
+    records: List[AttendanceMarkItem]
+
+
