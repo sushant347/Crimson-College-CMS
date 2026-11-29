@@ -518,3 +518,7 @@ class AssignmentBase(BaseModel):
     file_url: Optional[str] = None
 
 
+class AssignmentCreate(AssignmentBase):
+    pass
+
+
