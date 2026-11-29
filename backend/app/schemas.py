@@ -634,3 +634,12 @@ class EventCreate(EventBase):
     pass
 
 
+class EventUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    event_date: Optional[datetime] = None
+    venue: Optional[str] = None
+    capacity: Optional[int] = Field(default=None, ge=1)
+    is_open: Optional[bool] = None
+
+
