@@ -585,3 +585,12 @@ class ComplaintStatusUpdate(BaseModel):
     )
 
 
+class ComplaintHistoryEntry(BaseModel):
+    """One dated event in a complaint's life."""
+
+    at: datetime
+    event: str
+    actor: Optional[str] = None
+    detail: Optional[str] = None
+
+
