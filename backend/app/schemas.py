@@ -546,3 +546,7 @@ class ComplaintBase(BaseModel):
     description: str = Field(min_length=5)
 
 
+class ComplaintCreate(ComplaintBase):
+    pass
+
+
