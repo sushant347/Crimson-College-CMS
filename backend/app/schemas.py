@@ -573,3 +573,15 @@ class ComplaintResponse(ComplaintBase):
     assignee: Optional[UserResponse] = None
 
 
+class ComplaintStatusUpdate(BaseModel):
+    """Payload for the dedicated status-transition endpoint."""
+
+    status: ComplaintStatus
+    resolution_note: Optional[str] = Field(
+        default=None, description="Required when moving to Resolved"
+    )
+    assigned_to: Optional[int] = Field(
+        default=None, description="Optionally (re)assign while changing status"
+    )
+
+
