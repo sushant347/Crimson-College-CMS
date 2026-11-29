@@ -609,3 +609,16 @@ class ComplaintHistory(BaseModel):
     entries: List[ComplaintHistoryEntry]
 
 
+class ComplaintReceipt(BaseModel):
+    """Returned right after filing — includes the QR image as a data URI."""
+
+    complaint_id: int
+    qr_token: str
+    qr_image: str
+    status: ComplaintStatus
+    created_at: datetime
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  EVENT & REGISTRATION
+# ═════════════════════════════════════════════════════════════════════════════
