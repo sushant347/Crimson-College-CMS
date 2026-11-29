@@ -594,3 +594,18 @@ class ComplaintHistoryEntry(BaseModel):
     detail: Optional[str] = None
 
 
+class ComplaintHistory(BaseModel):
+    """Full timestamp audit trail for a single complaint."""
+
+    complaint_id: int
+    qr_token: str
+    current_status: ComplaintStatus
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    resolved_at: Optional[datetime] = None
+    turnaround_hours: Optional[float] = Field(
+        default=None, description="Hours from filing to resolution"
+    )
+    entries: List[ComplaintHistoryEntry]
+
+
