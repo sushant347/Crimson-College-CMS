@@ -522,3 +522,10 @@ class AssignmentCreate(AssignmentBase):
     pass
 
 
+class AssignmentUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    due_date: Optional[date] = None
+    file_url: Optional[str] = None
+
+
