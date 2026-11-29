@@ -557,3 +557,19 @@ class ComplaintUpdate(BaseModel):
     category: Optional[ComplaintCategory] = None
 
 
+class ComplaintResponse(ComplaintBase):
+    model_config = ORM
+
+    complaint_id: int
+    student_id: int
+    assigned_to: Optional[int] = None
+    status: ComplaintStatus
+    qr_token: str
+    resolution_note: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    resolved_at: Optional[datetime] = None
+    student: Optional[StudentProfileResponse] = None
+    assignee: Optional[UserResponse] = None
+
+
