@@ -510,3 +510,11 @@ class ResultResponse(ResultBase):
 # ═════════════════════════════════════════════════════════════════════════════
 #  ASSIGNMENT
 # ═════════════════════════════════════════════════════════════════════════════
+class AssignmentBase(BaseModel):
+    subject_id: int
+    title: str = Field(max_length=200)
+    description: Optional[str] = None
+    due_date: date
+    file_url: Optional[str] = None
+
+
