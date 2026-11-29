@@ -540,3 +540,9 @@ class AssignmentResponse(AssignmentBase):
 # ═════════════════════════════════════════════════════════════════════════════
 #  COMPLAINT
 # ═════════════════════════════════════════════════════════════════════════════
+class ComplaintBase(BaseModel):
+    category: ComplaintCategory = ComplaintCategory.OTHER
+    title: str = Field(max_length=200)
+    description: str = Field(min_length=5)
+
+
