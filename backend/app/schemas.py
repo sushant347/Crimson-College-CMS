@@ -630,3 +630,7 @@ class EventBase(BaseModel):
     capacity: int = Field(default=100, ge=1)
 
 
+class EventCreate(EventBase):
+    pass
+
+
