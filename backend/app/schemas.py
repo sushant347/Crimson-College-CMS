@@ -622,3 +622,11 @@ class ComplaintReceipt(BaseModel):
 # ═════════════════════════════════════════════════════════════════════════════
 #  EVENT & REGISTRATION
 # ═════════════════════════════════════════════════════════════════════════════
+class EventBase(BaseModel):
+    title: str = Field(max_length=200)
+    description: Optional[str] = None
+    event_date: datetime
+    venue: str = Field(max_length=120)
+    capacity: int = Field(default=100, ge=1)
+
+
