@@ -550,3 +550,10 @@ class ComplaintCreate(ComplaintBase):
     pass
 
 
+class ComplaintUpdate(BaseModel):
+    status: Optional[ComplaintStatus] = None
+    assigned_to: Optional[int] = None
+    resolution_note: Optional[str] = None
+    category: Optional[ComplaintCategory] = None
+
+
