@@ -496,3 +496,17 @@ class ResultPublishRequest(BaseModel):
     )
 
 
+class ResultResponse(ResultBase):
+    model_config = ORM
+
+    result_id: int
+    is_published: bool
+    published_at: Optional[datetime] = None
+    created_at: datetime
+    percentage: float = 0.0
+    subject: Optional[SubjectResponse] = None
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  ASSIGNMENT
+# ═════════════════════════════════════════════════════════════════════════════
