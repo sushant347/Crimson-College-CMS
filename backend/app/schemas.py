@@ -529,3 +529,14 @@ class AssignmentUpdate(BaseModel):
     file_url: Optional[str] = None
 
 
+class AssignmentResponse(AssignmentBase):
+    model_config = ORM
+
+    assignment_id: int
+    created_at: datetime
+    subject: Optional[SubjectResponse] = None
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  COMPLAINT
+# ═════════════════════════════════════════════════════════════════════════════
