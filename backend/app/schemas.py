@@ -799,3 +799,12 @@ class LostFoundCreate(LostFoundBase):
     pass
 
 
+class LostFoundUpdate(BaseModel):
+    title: Optional[str] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
+    location: Optional[str] = None
+    image_url: Optional[str] = None
+    status: Optional[ItemStatus] = None
+
+
