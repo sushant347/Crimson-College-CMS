@@ -795,3 +795,7 @@ class LostFoundBase(BaseModel):
     reported_date: date
 
 
+class LostFoundCreate(LostFoundBase):
+    pass
+
+
