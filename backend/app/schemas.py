@@ -704,3 +704,9 @@ class EventTicket(BaseModel):
     registered_at: Optional[datetime] = None
 
 
+class EventCheckInRequest(BaseModel):
+    """A scanned (or hand-typed) event ticket token."""
+
+    qr_token: str = Field(min_length=4, max_length=64)
+
+
