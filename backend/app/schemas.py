@@ -773,3 +773,15 @@ class QRVerifyRequest(BaseModel):
     qr_token: str = Field(max_length=64)
 
 
+class QRVerifyResponse(BaseModel):
+    valid: bool
+    message: str
+    student_name: Optional[str] = None
+    roll_no: Optional[str] = None
+    event_title: Optional[str] = None
+    checked_in_at: Optional[datetime] = None
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  LOST & FOUND
+# ═════════════════════════════════════════════════════════════════════════════
