@@ -769,3 +769,7 @@ class EventStats(BaseModel):
     registrations_by_semester: List[CountByLabel]
 
 
+class QRVerifyRequest(BaseModel):
+    qr_token: str = Field(max_length=64)
+
+
