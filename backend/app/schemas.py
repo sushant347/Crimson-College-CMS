@@ -667,3 +667,18 @@ class EventResponse(EventBase):
     my_checked_in: bool = False
 
 
+class EventRegistrationResponse(BaseModel):
+    model_config = ORM
+
+    reg_id: int
+    event_id: int
+    student_id: int
+    seat_no: Optional[int] = None
+    qr_token: str
+    checked_in: bool
+    checked_in_at: Optional[datetime] = None
+    registered_at: datetime
+    event: Optional[EventResponse] = None
+    student: Optional[StudentProfileResponse] = None
+
+
