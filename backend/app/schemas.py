@@ -749,3 +749,23 @@ class CheckInLogEntry(BaseModel):
     action: str
 
 
+class EventStats(BaseModel):
+    """Organizer dashboard figures for a single event."""
+
+    event_id: int
+    title: str
+    venue: str
+    event_date: datetime
+    capacity: int
+    seats_taken: int
+    seats_left: int
+    fill_percentage: float
+    checked_in_count: int
+    not_arrived_count: int
+    attendance_rate: float
+    is_open: bool
+    is_past: bool
+    registrations_by_department: List[CountByLabel]
+    registrations_by_semester: List[CountByLabel]
+
+
