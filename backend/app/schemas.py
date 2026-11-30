@@ -785,3 +785,13 @@ class QRVerifyResponse(BaseModel):
 # ═════════════════════════════════════════════════════════════════════════════
 #  LOST & FOUND
 # ═════════════════════════════════════════════════════════════════════════════
+class LostFoundBase(BaseModel):
+    type: ItemType
+    title: str = Field(max_length=150)
+    category: Optional[str] = Field(default=None, max_length=60)
+    description: str
+    location: Optional[str] = None
+    image_url: Optional[str] = None
+    reported_date: date
+
+
