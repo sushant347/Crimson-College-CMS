@@ -682,3 +682,25 @@ class EventRegistrationResponse(BaseModel):
     student: Optional[StudentProfileResponse] = None
 
 
+class EventTicket(BaseModel):
+    """
+    Registration confirmation carrying the scannable QR code.
+
+    Contains everything the printable "Admit One" ticket renders, so the
+    frontend needs no second lookup after registering.
+    """
+
+    reg_id: int
+    event_id: int
+    event_title: str
+    event_date: datetime
+    venue: str
+    qr_token: str
+    qr_image: str
+    checked_in: bool = False
+    seat_no: Optional[int] = None
+    student_name: Optional[str] = None
+    roll_no: Optional[str] = None
+    registered_at: Optional[datetime] = None
+
+
