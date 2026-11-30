@@ -836,3 +836,22 @@ class LostFoundResponse(LostFoundBase):
     reporter: Optional[UserResponse] = None
 
 
+class LostFoundCreateResponse(BaseModel):
+    """
+    Result of posting a listing.
+
+    Carries the stored item plus any potential matches found immediately, so a
+    student who reports a found phone sees the matching loss report in the same
+    response rather than having to go looking for it.
+    """
+
+    item: LostFoundResponse
+    match_count: int = 0
+    match_window_days: int = 14
+    suggested_matches: List[MatchSuggestion] = Field(default_factory=list)
+    message: str
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  NOTICE
+# ═════════════════════════════════════════════════════════════════════════════
