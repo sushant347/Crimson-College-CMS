@@ -710,3 +710,33 @@ class EventCheckInRequest(BaseModel):
     qr_token: str = Field(min_length=4, max_length=64)
 
 
+class EventCheckInResponse(BaseModel):
+    """
+    Outcome of a door scan.
+
+    `reason` is a stable machine-readable code so the UI can pick its colour and
+    wording without string-matching the human message:
+
+    ``approved``       first valid scan — the attendee was just admitted
+    ``already_used``   this ticket has already been scanned (reuse blocked)
+    ``unknown_token``  no registration matches the token
+    ``registration_closed`` the event was cancelled after this ticket was issued
+    """
+
+    valid: bool
+    reason: str
+    message: str
+    reg_id: Optional[int] = None
+    student_name: Optional[str] = None
+    roll_no: Optional[str] = None
+    department: Optional[str] = None
+    event_id: Optional[int] = None
+    event_title: Optional[str] = None
+    event_venue: Optional[str] = None
+    checked_in_at: Optional[datetime] = None
+    # Live door counters, so the scanner UI updates without a second request.
+    checked_in_count: Optional[int] = None
+    seats_taken: Optional[int] = None
+    capacity: Optional[int] = None
+
+
