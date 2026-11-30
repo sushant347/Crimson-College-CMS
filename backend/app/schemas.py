@@ -740,3 +740,12 @@ class EventCheckInResponse(BaseModel):
     capacity: Optional[int] = None
 
 
+class CheckInLogEntry(BaseModel):
+    """One line of the door log for an event."""
+
+    at: datetime
+    roll_no: Optional[str] = None
+    student_name: Optional[str] = None
+    action: str
+
+
