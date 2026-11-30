@@ -643,3 +643,27 @@ class EventUpdate(BaseModel):
     is_open: Optional[bool] = None
 
 
+class EventResponse(EventBase):
+    model_config = ORM
+
+    event_id: int
+    is_open: bool
+    created_by: Optional[int] = None
+    created_at: datetime
+    # Computed by the router, not stored on the row.
+    seats_taken: int = 0
+    seats_left: int = 0
+    fill_percentage: float = 0.0
+    checked_in_count: int = 0
+    is_full: bool = False
+    is_past: bool = False
+    registration_open: bool = Field(
+        default=True,
+        description="is_open AND not full AND the event has not started",
+    )
+    # Caller-specific — only meaningful for a Student.
+    is_registered: bool = False
+    my_reg_id: Optional[int] = None
+    my_checked_in: bool = False
+
+
