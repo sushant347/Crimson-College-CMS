@@ -808,3 +808,21 @@ class LostFoundUpdate(BaseModel):
     status: Optional[ItemStatus] = None
 
 
+class MatchSuggestion(BaseModel):
+    """A candidate match, with the heuristic's confidence attached."""
+
+    model_config = ORM
+
+    item_id: int
+    type: ItemType
+    title: str
+    category: Optional[str] = None
+    description: str
+    location: Optional[str] = None
+    image_url: Optional[str] = None
+    reported_date: date
+    reporter_email: Optional[str] = None
+    match_score: float = Field(description="Plausibility 0-100; a hint, not a verdict")
+    days_apart: int
+
+
