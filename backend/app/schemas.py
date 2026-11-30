@@ -826,3 +826,13 @@ class MatchSuggestion(BaseModel):
     days_apart: int
 
 
+class LostFoundResponse(LostFoundBase):
+    model_config = ORM
+
+    item_id: int
+    reported_by: int
+    status: ItemStatus
+    created_at: datetime
+    reporter: Optional[UserResponse] = None
+
+
