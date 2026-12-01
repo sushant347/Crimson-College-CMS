@@ -991,3 +991,22 @@ class ComplaintStatusCount(BaseModel):
     percentage: float
 
 
+class ComplaintResolutionResponse(BaseModel):
+    """Counts by status, plus the averages an administrator actually asks about."""
+
+    total: int
+    pending: int
+    in_progress: int
+    resolved: int
+    resolution_rate: float
+    avg_resolution_hours: Optional[float] = Field(
+        default=None, description="SQL AVG over resolved tickets only"
+    )
+    oldest_unresolved_days: Optional[int] = None
+    by_status: List[ComplaintStatusCount]
+    by_category: List[CountByLabel]
+    labels: List[str]
+    counts: List[float]
+
+
+# ── 3. Event participation ───────────────────────────────────────────────────
