@@ -875,3 +875,15 @@ class NoticeUpdate(BaseModel):
     is_pinned: Optional[bool] = None
 
 
+class NoticeResponse(NoticeBase):
+    model_config = ORM
+
+    notice_id: int
+    posted_by: Optional[int] = None
+    created_at: datetime
+    author: Optional[UserResponse] = None
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  AUDIT LOG
+# ═════════════════════════════════════════════════════════════════════════════
