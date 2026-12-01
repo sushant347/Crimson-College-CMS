@@ -867,3 +867,11 @@ class NoticeCreate(NoticeBase):
     pass
 
 
+class NoticeUpdate(BaseModel):
+    title: Optional[str] = None
+    body: Optional[str] = None
+    target_role: Optional[UserRole] = None
+    target_dept: Optional[str] = None
+    is_pinned: Optional[bool] = None
+
+
