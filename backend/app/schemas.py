@@ -985,3 +985,9 @@ class AttendanceTrendResponse(BaseModel):
 
 
 # ── 2. Complaint resolution ──────────────────────────────────────────────────
+class ComplaintStatusCount(BaseModel):
+    status: ComplaintStatus
+    count: int
+    percentage: float
+
+
