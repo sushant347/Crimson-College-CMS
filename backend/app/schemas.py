@@ -1010,3 +1010,15 @@ class ComplaintResolutionResponse(BaseModel):
 
 
 # ── 3. Event participation ───────────────────────────────────────────────────
+class EventParticipationRow(BaseModel):
+    event_id: int
+    title: str
+    event_date: datetime
+    capacity: int
+    registrations: int
+    checked_in: int
+    no_show: int
+    fill_rate: float
+    attendance_rate: float
+
+
