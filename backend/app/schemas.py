@@ -904,3 +904,20 @@ class AuditLogResponse(BaseModel):
     user: Optional[UserResponse] = None
 
 
+class AuditLogPage(BaseModel):
+    """
+    A page of audit entries.
+
+    `total` is a separate COUNT so the client can render "showing 51-100 of 4823"
+    and size its pagination controls — a page of rows alone cannot tell you how
+    many more there are.
+    """
+
+    total: int
+    limit: int
+    offset: int
+    returned: int
+    has_more: bool
+    items: List[AuditLogResponse]
+
+
