@@ -887,3 +887,20 @@ class NoticeResponse(NoticeBase):
 # ═════════════════════════════════════════════════════════════════════════════
 #  AUDIT LOG
 # ═════════════════════════════════════════════════════════════════════════════
+class AuditLogResponse(BaseModel):
+    model_config = ORM
+
+    log_id: int
+    user_id: Optional[int] = None
+    action: str
+    entity: str
+    entity_id: Optional[int] = None
+    detail: Optional[str] = None
+    ip_address: Optional[str] = None
+    method: Optional[str] = None
+    path: Optional[str] = None
+    status_code: Optional[int] = None
+    timestamp: datetime
+    user: Optional[UserResponse] = None
+
+
