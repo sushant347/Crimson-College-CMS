@@ -938,3 +938,14 @@ class AuditStats(BaseModel):
 #  ANALYTICS / DASHBOARD
 # ═════════════════════════════════════════════════════════════════════════════
 # ── 1. Attendance trends (timeseries, grouped by date and subject) ───────────
+class AttendanceTrendPoint(BaseModel):
+    """One day on the trend axis."""
+
+    date: date
+    present: int
+    absent: int
+    total: int
+    present_percentage: float
+    absent_percentage: float
+
+
