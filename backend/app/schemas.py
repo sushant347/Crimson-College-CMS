@@ -1038,3 +1038,30 @@ class EventParticipationResponse(BaseModel):
     by_event: List[EventParticipationRow]
 
 
+class SystemSummary(BaseModel):
+    """Headline totals shared by the dashboard and the PDF report."""
+
+    generated_at: datetime
+    total_users: int
+    total_students: int
+    total_teachers: int
+    total_faculty: int
+    total_admins: int
+    active_users: int
+    inactive_users: int
+    total_subjects: int
+    total_assignments: int
+    total_complaints: int
+    unresolved_complaints: int
+    resolved_complaints: int
+    average_attendance: float
+    attendance_records: int
+    total_events: int
+    total_registrations: int
+    total_checked_in: int
+    lost_found_open: int
+    lost_found_returned: int
+    published_results: int
+    pending_results: int
+
+
