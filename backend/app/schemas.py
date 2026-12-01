@@ -962,3 +962,26 @@ class SubjectTrendSeries(BaseModel):
     points: List[AttendanceTrendPoint]
 
 
+class AttendanceTrendResponse(BaseModel):
+    """
+    Attendance over a rolling window, pre-shaped for a Chart.js line chart.
+
+    `labels` is the shared x-axis; `overall` and every entry in `by_subject`
+    align to it index-for-index, so the frontend can drop them straight into
+    datasets without reindexing.
+    """
+
+    days: int
+    date_from: date
+    date_to: date
+    total_records: int
+    total_present: int
+    total_absent: int
+    present_percentage: float
+    absent_percentage: float
+    labels: List[str]
+    overall: List[AttendanceTrendPoint]
+    by_subject: List[SubjectTrendSeries]
+
+
+# ── 2. Complaint resolution ──────────────────────────────────────────────────
