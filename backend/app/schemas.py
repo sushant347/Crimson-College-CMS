@@ -949,3 +949,16 @@ class AttendanceTrendPoint(BaseModel):
     absent_percentage: float
 
 
+class SubjectTrendSeries(BaseModel):
+    """A per-subject line, sharing the response's common date axis."""
+
+    subject_id: int
+    subject_code: str
+    subject_name: str
+    total: int
+    present: int
+    absent: int
+    present_percentage: float
+    points: List[AttendanceTrendPoint]
+
+
