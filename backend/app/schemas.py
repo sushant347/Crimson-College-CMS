@@ -921,3 +921,20 @@ class AuditLogPage(BaseModel):
     items: List[AuditLogResponse]
 
 
+class AuditStats(BaseModel):
+    """Headline counts for the audit dashboard."""
+
+    total_entries: int
+    entries_today: int
+    entries_last_7_days: int
+    distinct_actors: int
+    failed_actions: int = Field(description="Entries with a 4xx or 5xx status")
+    by_action: List[CountByLabel]
+    by_entity: List[CountByLabel]
+    by_status_class: List[CountByLabel]
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  ANALYTICS / DASHBOARD
+# ═════════════════════════════════════════════════════════════════════════════
+# ── 1. Attendance trends (timeseries, grouped by date and subject) ───────────
