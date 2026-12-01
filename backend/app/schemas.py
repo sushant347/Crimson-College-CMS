@@ -863,3 +863,7 @@ class NoticeBase(BaseModel):
     is_pinned: bool = False
 
 
+class NoticeCreate(NoticeBase):
+    pass
+
+
