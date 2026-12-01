@@ -855,3 +855,11 @@ class LostFoundCreateResponse(BaseModel):
 # ═════════════════════════════════════════════════════════════════════════════
 #  NOTICE
 # ═════════════════════════════════════════════════════════════════════════════
+class NoticeBase(BaseModel):
+    title: str = Field(max_length=200)
+    body: str
+    target_role: Optional[UserRole] = None
+    target_dept: Optional[str] = None
+    is_pinned: bool = False
+
+
