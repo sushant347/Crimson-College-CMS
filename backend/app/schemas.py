@@ -1022,3 +1022,19 @@ class EventParticipationRow(BaseModel):
     attendance_rate: float
 
 
+class EventParticipationResponse(BaseModel):
+    """Registrations against actual turnout, per event and in aggregate."""
+
+    total_events: int
+    total_capacity: int
+    total_registrations: int
+    total_checked_in: int
+    total_no_show: int
+    overall_fill_rate: float
+    overall_attendance_rate: float
+    labels: List[str]
+    registrations_series: List[float]
+    checked_in_series: List[float]
+    by_event: List[EventParticipationRow]
+
+
