@@ -1103,3 +1103,7 @@ class TeacherDashboard(BaseModel):
     attendance_by_subject: List[CountByLabel]
 
 
+class MessageResponse(BaseModel):
+    """Generic ack for endpoints with no richer payload."""
+
+    detail: str
