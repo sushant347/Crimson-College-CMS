@@ -1065,3 +1065,19 @@ class SystemSummary(BaseModel):
     pending_results: int
 
 
+class AdminDashboard(BaseModel):
+    total_users: int
+    total_students: int
+    total_teachers: int
+    total_subjects: int
+    total_events: int
+    open_complaints: int
+    resolved_complaints: int
+    lost_found_open: int
+    complaints_by_status: List[CountByLabel]
+    complaints_by_category: List[CountByLabel]
+    attendance_by_subject: List[CountByLabel]
+    event_participation: List[CountByLabel]
+    registrations_trend: List[CountByLabel]
+
+
