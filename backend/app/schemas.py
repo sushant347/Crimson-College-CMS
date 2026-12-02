@@ -1081,3 +1081,17 @@ class AdminDashboard(BaseModel):
     registrations_trend: List[CountByLabel]
 
 
+class StudentDashboard(BaseModel):
+    full_name: str
+    roll_no: str
+    semester: int
+    department: str
+    overall_attendance: float
+    subjects_below_threshold: int
+    pending_assignments: int
+    open_complaints: int
+    upcoming_events: int
+    attendance_by_subject: List[CountByLabel]
+    marks_by_subject: List[CountByLabel]
+
+
