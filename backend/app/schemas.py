@@ -1095,3 +1095,11 @@ class StudentDashboard(BaseModel):
     marks_by_subject: List[CountByLabel]
 
 
+class TeacherDashboard(BaseModel):
+    total_subjects: int
+    total_students: int
+    assignments_posted: int
+    classes_marked_today: int
+    attendance_by_subject: List[CountByLabel]
+
+
