@@ -1,0 +1,28 @@
+# ── Campus Service Hub — Backend dependencies ────────────────────────────────
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+
+# ORM / database
+SQLAlchemy==2.0.36
+PyMySQL==1.1.1
+psycopg[binary]==3.2.3          # PostgreSQL driver for existing deployments
+aiomysql==0.2.0               # async driver, used by scripts/seed_db.py
+aiosqlite==0.20.0             # async SQLite, for seeding a local demo file
+cryptography==44.0.0          # required by PyMySQL for caching_sha2_password
+alembic==1.14.0
+
+# Validation / settings
+pydantic==2.10.4
+pydantic-settings==2.7.0
+email-validator==2.2.0
+
+# Security
+passlib[bcrypt]==1.7.4
+bcrypt==4.0.1                 # pinned: 4.1+ breaks passlib's version probe
+python-jose[cryptography]==3.3.0
+python-multipart==0.0.20
+
+# Features
+qrcode[pil]==8.0              # QR receipts / event check-in
+reportlab==4.2.5              # PDF report generation
+python-dotenv==1.0.1
