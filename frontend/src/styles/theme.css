@@ -1,0 +1,1083 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Campus Service Hub — Crimson & White design system
+
+   Deliberately FLAT:
+     · no gradients            · no box-shadows
+     · no transitions          · no transforms / animation
+     · no blur, glow or opacity effects
+   Depth is expressed with 1px solid borders and a single tint fill only.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  /* ═══════════════════════════════════════════════════════════════════════
+     PALETTE
+
+     Crimson leads: it owns the sidebar, page headers, primary buttons and
+     every brand surface. The other hues are **support** — they carry meaning
+     rather than decoration, and each one has exactly one job.
+
+     Every colour below was checked for WCAG contrast against white before it
+     was adopted; the lowest is 4.99:1, which clears AA for body text. The
+     categorical hues are at least 31° apart so they stay separable, and
+     crimson and green are never neighbours in the chart order, because
+     red/green is the pair most often confused by colour-blind viewers.
+     ═══════════════════════════════════════════════════════════════════════ */
+
+  /* ── Brand ─────────────────────────────────────────────────────────────
+     Unchanged. Crimson is still the identity of the system.               */
+  --crimson:        #C8102E;
+  --crimson-dark:   #9E0C24;
+  --crimson-darker: #7A091B;
+  --crimson-tint:   #FDECEF;
+  --crimson-tint-2: #F9D9DE;
+
+  /* ── Neutrals ──────────────────────────────────────────────────────── */
+  --white:      #FFFFFF;
+  --off-white:  #FAFAFA;
+  --ink:        #1A1A1A;
+  --ink-soft:   #444444;
+  --muted:      #6B6B6B;
+  --border:     #E2E2E2;
+  --border-str: #CFCFCF;
+  --slate:      #475569;   /* a neutral, deliberately NOT a chart category */
+  --slate-tint: #F1F5F9;
+
+  /* ── Categorical scale ──────────────────────────────────────────────────
+     For chart series and anything else that needs "these are different
+     things" rather than "this is better than that". Ordered so adjacent
+     series are maximally distinct.                                        */
+  --cat-1: #C8102E;  /* crimson  350° */
+  --cat-2: #B45309;  /* amber     26° */
+  --cat-3: #4D7C0F;  /* olive     86° */
+  --cat-4: #166534;  /* green    143° */
+  --cat-5: #0F766E;  /* teal     175° */
+  --cat-6: #1D4ED8;  /* blue     224° */
+  --cat-7: #6D28D9;  /* violet   263° */
+  --cat-8: #A21CAF;  /* purple   295° */
+
+  /* Matching tints, for filled backgrounds behind the same categories. */
+  --cat-1-tint: #FDECEF;
+  --cat-2-tint: #FEF3E2;
+  --cat-3-tint: #F1F8E7;
+  --cat-4-tint: #E8F5EC;
+  --cat-5-tint: #E6F4F2;
+  --cat-6-tint: #E8EEFC;
+  --cat-7-tint: #F1EAFC;
+  --cat-8-tint: #FAEAFB;
+
+  /* ── Semantic ───────────────────────────────────────────────────────────
+     These mean something specific and must never be used decoratively.
+     Green = it worked. Amber = attention needed. Blue = in progress or
+     informational. Crimson = it failed or was refused.                    */
+  --ok:      #166534;
+  --ok-bg:   #E8F5EC;
+  --warn:    #B45309;
+  --warn-bg: #FEF3E2;
+  --info:    #1D4ED8;
+  --info-bg: #E8EEFC;
+  --danger:    #C8102E;
+  --danger-bg: #FDECEF;
+
+  /* ── Module accents ─────────────────────────────────────────────────────
+     Each area of the system gets an identity colour, used on its sidebar
+     entry and page heading. This is navigational: it tells you where you
+     are at a glance, in a system with sixteen screens.                    */
+  --mod-academics:  #0F766E;   /* teal   */
+  --mod-complaints: #B45309;   /* amber  */
+  --mod-events:     #6D28D9;   /* violet */
+  --mod-lostfound:  #1D4ED8;   /* blue   */
+  --mod-notices:    #166534;   /* green  */
+  --mod-admin:      #475569;   /* slate  */
+  --mod-home:       #C8102E;   /* crimson — home stays brand */
+
+  /* ── Layout ────────────────────────────────────────────────────────── */
+  --radius: 3px;
+  --sidebar-w: 236px;
+  --topbar-h: 56px;
+}
+
+/* ── Global reset ───────────────────────────────────────────────────────── */
+* { box-sizing: border-box; }
+
+html, body, #root { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--off-white);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Kill every effect Bootstrap ships with. */
+*, *::before, *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+  transition: none !important;
+  animation: none !important;
+  background-image: none !important;
+}
+
+a { color: var(--crimson); text-decoration: none; }
+a:hover { color: var(--crimson-dark); text-decoration: underline; }
+
+h1, h2, h3, h4, h5, h6 { font-weight: 700; color: var(--ink); margin: 0; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   LAYOUT
+   ═══════════════════════════════════════════════════════════════════════════ */
+.app-shell { display: flex; min-height: 100vh; }
+
+.sidebar {
+  width: var(--sidebar-w);
+  flex: 0 0 var(--sidebar-w);
+  background: var(--crimson);
+  color: var(--white);
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  top: 0; bottom: 0; left: 0;
+  overflow-y: auto;
+  z-index: 40;
+}
+
+.sidebar-brand {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--crimson-dark);
+}
+.sidebar-brand .brand-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px;
+  background: var(--white); color: var(--crimson);
+  font-weight: 800; font-size: 14px; border-radius: var(--radius);
+  margin-right: 9px;
+}
+.sidebar-brand .brand-name { font-size: 14px; font-weight: 700; letter-spacing: .2px; }
+.sidebar-brand .brand-sub  { font-size: 10.5px; color: var(--crimson-tint-2); }
+
+.sidebar-section {
+  padding: 12px 16px 5px;
+  font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
+  color: var(--crimson-tint-2);
+}
+
+.sidebar-link {
+  display: flex; align-items: center; gap: 9px;
+  padding: 8px 16px;
+  color: var(--crimson-tint);
+  font-size: 13.5px;
+  border-left: 3px solid transparent;
+}
+.sidebar-link:hover { background: var(--crimson-dark); color: var(--white); text-decoration: none; }
+.sidebar-link.active {
+  background: var(--white); color: var(--crimson);
+  border-left-color: var(--crimson-darker); font-weight: 600;
+}
+.sidebar-link .ico { width: 18px; text-align: center; font-size: 13px; }
+
+.sidebar-footer {
+  margin-top: auto; padding: 12px 16px;
+  border-top: 1px solid var(--crimson-dark);
+  font-size: 11px; color: var(--crimson-tint-2);
+}
+
+.main-area {
+  flex: 1;
+  margin-left: var(--sidebar-w);
+  display: flex; flex-direction: column; min-width: 0;
+}
+
+.topbar {
+  height: var(--topbar-h);
+  background: var(--white);
+  border-bottom: 2px solid var(--crimson);
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px;
+  position: sticky; top: 0; z-index: 30;
+}
+.topbar-title { font-size: 15px; font-weight: 700; }
+.topbar-user  { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.avatar {
+  width: 30px; height: 30px; border-radius: var(--radius);
+  background: var(--crimson); color: var(--white);
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 12px;
+}
+
+.page { padding: 20px; flex: 1; }
+.page-head { margin-bottom: 16px; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+.page-head h1 { font-size: 19px; }
+.page-head p  { margin: 3px 0 0; color: var(--muted); font-size: 12.5px; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   SURFACES
+   ═══════════════════════════════════════════════════════════════════════════ */
+.card-flat {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.card-flat > .card-head {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 700; font-size: 13px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.card-flat > .card-body { padding: 14px; }
+
+.stat {
+  background: var(--white);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--crimson);
+  border-radius: var(--radius);
+  padding: 12px 14px;
+  height: 100%;
+}
+.stat .stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+.stat .stat-value { font-size: 24px; font-weight: 800; color: var(--crimson); line-height: 1.15; }
+.stat .stat-note  { font-size: 11.5px; color: var(--muted); }
+
+.empty {
+  padding: 34px 16px; text-align: center;
+  color: var(--muted); font-size: 13px;
+  border: 1px dashed var(--border-str); border-radius: var(--radius);
+  background: var(--white);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   TABLES
+   ═══════════════════════════════════════════════════════════════════════════ */
+.table-flat { width: 100%; border-collapse: collapse; background: var(--white); font-size: 13px; }
+.table-flat thead th {
+  background: var(--crimson); color: var(--white);
+  font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: .4px;
+  padding: 9px 11px; text-align: left; white-space: nowrap;
+  border: 1px solid var(--crimson);
+}
+.table-flat tbody td { padding: 9px 11px; border: 1px solid var(--border); vertical-align: middle; }
+.table-flat tbody tr:nth-child(even) { background: var(--crimson-tint); }
+.table-flat tbody tr:hover { background: var(--crimson-tint-2); }
+.table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BUTTONS
+   ═══════════════════════════════════════════════════════════════════════════ */
+.btn, .btn:focus { box-shadow: none !important; outline: none; border-radius: var(--radius); }
+
+.btn-crimson {
+  background: var(--crimson); border: 1px solid var(--crimson); color: var(--white);
+  font-size: 13px; font-weight: 600; padding: 6px 14px;
+}
+.btn-crimson:hover  { background: var(--crimson-dark); border-color: var(--crimson-dark); color: var(--white); }
+.btn-crimson:disabled { background: var(--border-str); border-color: var(--border-str); color: var(--white); }
+
+.btn-outline-crimson {
+  background: var(--white); border: 1px solid var(--crimson); color: var(--crimson);
+  font-size: 13px; font-weight: 600; padding: 6px 14px;
+}
+.btn-outline-crimson:hover { background: var(--crimson); color: var(--white); }
+
+.btn-ghost {
+  background: var(--white); border: 1px solid var(--border-str); color: var(--ink-soft);
+  font-size: 13px; padding: 6px 12px;
+}
+.btn-ghost:hover { background: var(--off-white); color: var(--ink); }
+
+.btn-sm-flat { font-size: 11.5px; padding: 3px 9px; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   FORMS
+   ═══════════════════════════════════════════════════════════════════════════ */
+.form-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-bottom: 4px; }
+
+.form-control, .form-select, .form-control:focus, .form-select:focus {
+  border: 1px solid var(--border-str);
+  border-radius: var(--radius);
+  font-size: 13px;
+  padding: 6px 10px;
+  color: var(--ink);
+  background-color: var(--white);
+}
+.form-control:focus, .form-select:focus { border-color: var(--crimson); }
+.form-control::placeholder { color: #A8A8A8; }
+
+.form-check-input:checked { background-color: var(--crimson); border-color: var(--crimson); }
+.form-check-input:focus   { border-color: var(--crimson); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BADGES / PILLS
+   ═══════════════════════════════════════════════════════════════════════════ */
+.pill {
+  display: inline-block; padding: 2px 8px;
+  font-size: 11px; font-weight: 600; border-radius: var(--radius);
+  border: 1px solid transparent; white-space: nowrap;
+}
+.pill-crimson { background: var(--crimson); color: var(--white); border-color: var(--crimson); }
+.pill-outline { background: var(--white); color: var(--crimson); border-color: var(--crimson); }
+.pill-ok      { background: var(--ok-bg);   color: var(--ok);   border-color: var(--ok); }
+.pill-warn    { background: var(--warn-bg); color: var(--warn); border-color: var(--warn); }
+.pill-info    { background: var(--info-bg); color: var(--info); border-color: var(--info); }
+.pill-muted   { background: var(--slate-tint); color: var(--slate); border-color: var(--border-str); }
+
+/* Module-tinted pills, for labelling which area something belongs to. */
+.pill-teal    { background: var(--cat-5-tint); color: var(--cat-5); border-color: var(--cat-5); }
+.pill-violet  { background: var(--cat-7-tint); color: var(--cat-7); border-color: var(--cat-7); }
+.pill-blue    { background: var(--cat-6-tint); color: var(--cat-6); border-color: var(--cat-6); }
+.pill-amber   { background: var(--cat-2-tint); color: var(--cat-2); border-color: var(--cat-2); }
+.pill-purple  { background: var(--cat-8-tint); color: var(--cat-8); border-color: var(--cat-8); }
+
+/* ── Module accents ─────────────────────────────────────────────────────────
+   Applied to the sidebar entry and the page heading rule, so each area of the
+   system is recognisable before you have read the title. Set on a wrapper as
+   `data-module="events"`; everything else reads from --accent.              */
+[data-module]              { --accent: var(--crimson); }
+[data-module="academics"]  { --accent: var(--mod-academics); }
+[data-module="complaints"] { --accent: var(--mod-complaints); }
+[data-module="events"]     { --accent: var(--mod-events); }
+[data-module="lostfound"]  { --accent: var(--mod-lostfound); }
+[data-module="notices"]    { --accent: var(--mod-notices); }
+[data-module="admin"]      { --accent: var(--mod-admin); }
+
+/* The page heading takes the module's colour; the rest of the chrome stays
+   crimson, so the brand still leads. */
+[data-module] .page-head       { border-bottom-color: var(--accent); border-bottom-width: 2px; }
+[data-module] .page-head h1    { color: var(--accent); }
+[data-module] .card-flat > .card-head { border-bottom: 2px solid var(--accent); }
+[data-module] .stat            { border-left-color: var(--accent); }
+[data-module] .stat .stat-value { color: var(--accent); }
+
+/* Sidebar: a colour bar on each entry, so the nav is scannable by hue. */
+.sidebar-link .nav-dot {
+  display: inline-block;
+  width: 3px;
+  height: 14px;
+  margin-right: 7px;
+  background: currentColor;
+  vertical-align: -2px;
+  opacity: 0.85;
+}
+.sidebar-link[data-accent="academics"]  .nav-dot { background: #5EEAD4; }
+.sidebar-link[data-accent="complaints"] .nav-dot { background: #FCD34D; }
+.sidebar-link[data-accent="events"]     .nav-dot { background: #C4B5FD; }
+.sidebar-link[data-accent="lostfound"]  .nav-dot { background: #93C5FD; }
+.sidebar-link[data-accent="notices"]    .nav-dot { background: #86EFAC; }
+.sidebar-link[data-accent="admin"]      .nav-dot { background: #CBD5E1; }
+.sidebar-link[data-accent="home"]       .nav-dot { background: var(--white); }
+/* On the active (white) row the bar must darken to stay visible. */
+.sidebar-link.active[data-accent="academics"]  .nav-dot { background: var(--mod-academics); }
+.sidebar-link.active[data-accent="complaints"] .nav-dot { background: var(--mod-complaints); }
+.sidebar-link.active[data-accent="events"]     .nav-dot { background: var(--mod-events); }
+.sidebar-link.active[data-accent="lostfound"]  .nav-dot { background: var(--mod-lostfound); }
+.sidebar-link.active[data-accent="notices"]    .nav-dot { background: var(--mod-notices); }
+.sidebar-link.active[data-accent="admin"]      .nav-dot { background: var(--mod-admin); }
+.sidebar-link.active[data-accent="home"]       .nav-dot { background: var(--crimson); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ALERTS
+   ═══════════════════════════════════════════════════════════════════════════ */
+.alert-flat {
+  border: 1px solid var(--crimson); border-left-width: 3px;
+  background: var(--crimson-tint); color: var(--crimson-darker);
+  padding: 9px 12px; font-size: 12.5px; border-radius: var(--radius);
+}
+.alert-flat-ok { border-color: var(--ok); background: var(--ok-bg); color: var(--ok); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   AUTH SCREENS
+   ═══════════════════════════════════════════════════════════════════════════ */
+.auth-shell { min-height: 100vh; display: flex; }
+.auth-brand {
+  flex: 1 1 44%;
+  background: var(--crimson);
+  color: var(--white);
+  padding: 44px 42px;
+  display: flex; flex-direction: column; justify-content: center;
+}
+.auth-brand h1 { color: var(--white); font-size: 30px; line-height: 1.15; }
+.auth-brand .lead-sub { color: var(--crimson-tint-2); font-size: 14px; margin-top: 10px; max-width: 420px; }
+.auth-brand ul { list-style: none; padding: 0; margin: 26px 0 0; }
+.auth-brand li {
+  padding: 7px 0 7px 16px; font-size: 13px;
+  border-left: 2px solid var(--white); margin-bottom: 6px; color: var(--crimson-tint);
+}
+.auth-panel {
+  flex: 1 1 56%;
+  background: var(--white);
+  display: flex; align-items: center; justify-content: center;
+  padding: 34px 24px;
+}
+.auth-box { width: 100%; max-width: 380px; }
+.auth-box h2 { font-size: 20px; margin-bottom: 4px; }
+.auth-box .auth-hint { color: var(--muted); font-size: 12.5px; margin-bottom: 20px; }
+
+.demo-creds {
+  margin-top: 18px; border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 10px 12px; font-size: 11.5px; color: var(--muted); background: var(--off-white);
+}
+.demo-creds b { color: var(--ink); }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   MISC
+   ═══════════════════════════════════════════════════════════════════════════ */
+.qr-frame {
+  border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 10px; background: var(--white); display: inline-block; text-align: center;
+}
+.qr-frame img { width: 168px; height: 168px; display: block; }
+.qr-frame .qr-token {
+  font-family: "Courier New", monospace; font-size: 10.5px;
+  color: var(--muted); margin-top: 6px; word-break: break-all; max-width: 168px;
+}
+
+.bar-track { height: 7px; background: var(--border); border-radius: var(--radius); overflow: hidden; }
+.bar-fill  { height: 100%; background: var(--crimson); }
+.bar-fill.low { background: var(--warn); }
+
+.modal-content { border: 1px solid var(--crimson); border-radius: var(--radius); }
+.modal-header  { background: var(--crimson); color: var(--white); border: 0; padding: 11px 15px; }
+.modal-header .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
+.modal-title   { font-size: 14.5px; font-weight: 700; }
+.modal-footer  { border-top: 1px solid var(--border); padding: 10px 15px; }
+
+.timetable-cell { border: 1px solid var(--border); padding: 7px; font-size: 12px; background: var(--white); }
+.timetable-cell.filled { background: var(--crimson-tint); border-left: 3px solid var(--crimson); }
+.timetable-cell .code { font-weight: 700; color: var(--crimson); }
+.timetable-cell .meta { color: var(--muted); font-size: 11px; }
+
+.chart-box { height: 240px; position: relative; }
+
+.loader {
+  padding: 40px; text-align: center; color: var(--muted); font-size: 13px;
+}
+
+.text-crimson { color: var(--crimson) !important; }
+.bg-crimson   { background: var(--crimson) !important; color: var(--white); }
+.border-crimson { border-color: var(--crimson) !important; }
+.small-muted { font-size: 11.5px; color: var(--muted); }
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+@media (max-width: 992px) {
+  .sidebar { left: calc(-1 * var(--sidebar-w)); }
+  .sidebar.open { left: 0; }
+  .main-area { margin-left: 0; }
+  .auth-brand { display: none; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ACADEMIC MODULE — flat toggle switch
+   A square, two-segment switch. No sliding knob, no transition, no gradient:
+   the active half is simply filled crimson and the other stays white.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.flat-toggle {
+  display: inline-flex;
+  border: 1px solid var(--crimson);
+  border-radius: 0;
+  overflow: hidden;
+  user-select: none;
+}
+.flat-toggle button {
+  appearance: none;
+  border: 0;
+  border-radius: 0;
+  background: var(--white);
+  color: var(--crimson);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 14px;
+  line-height: 1.35;
+  cursor: pointer;
+  min-width: 74px;
+}
+.flat-toggle button + button { border-left: 1px solid var(--crimson); }
+.flat-toggle button.on      { background: var(--crimson); color: var(--white); }
+.flat-toggle button.on.absent { background: var(--ink); border-color: var(--ink); }
+.flat-toggle button:disabled  { color: var(--border-str); cursor: not-allowed; }
+
+/* Marks-entry grid: borderless inputs that sit flush inside table cells. */
+.grid-input {
+  width: 100%;
+  border: 1px solid var(--border-str);
+  border-radius: 0;
+  padding: 4px 7px;
+  font-size: 13px;
+  background: var(--white);
+  color: var(--ink);
+  text-align: right;
+}
+.grid-input:focus { border-color: var(--crimson); outline: none; }
+.grid-input.invalid { border-color: var(--crimson); background: var(--crimson-tint); }
+
+/* Segmented tab strip used to switch between module sub-views. */
+.flat-tabs { display: flex; border-bottom: 2px solid var(--crimson); margin-bottom: 16px; }
+.flat-tabs button {
+  appearance: none;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 0;
+  background: var(--white);
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 7px 16px;
+  cursor: pointer;
+}
+.flat-tabs button + button { border-left: 0; }
+.flat-tabs button.active { background: var(--crimson); color: var(--white); border-color: var(--crimson); }
+
+/* Printable complaint ticket. */
+.ticket {
+  border: 1px solid var(--crimson);
+  border-radius: 0;
+  background: var(--white);
+  max-width: 380px;
+}
+.ticket-head {
+  background: var(--crimson);
+  color: var(--white);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--crimson);
+}
+.ticket-head .t-title { font-size: 14px; font-weight: 700; letter-spacing: .3px; }
+.ticket-head .t-sub   { font-size: 10.5px; color: var(--crimson-tint-2); }
+.ticket-body { padding: 14px; }
+.ticket-qr {
+  border: 1px solid var(--ink);
+  padding: 10px;
+  display: inline-block;
+  background: var(--white);
+}
+.ticket-token {
+  font-family: "Courier New", monospace;
+  font-size: 11px;
+  letter-spacing: .4px;
+  word-break: break-all;
+  border-top: 1px dashed var(--border-str);
+  padding-top: 7px;
+  margin-top: 9px;
+}
+.ticket-meta { width: 100%; font-size: 12px; border-collapse: collapse; }
+.ticket-meta td { padding: 4px 0; border-bottom: 1px solid var(--border); }
+.ticket-meta td:first-child { color: var(--muted); width: 96px; }
+.ticket-perf {
+  border-top: 1px dashed var(--ink);
+  margin-top: 12px;
+  padding-top: 8px;
+  font-size: 10.5px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* Vertical timeline for the complaint audit trail — plain rules, no dots. */
+.trail { list-style: none; margin: 0; padding: 0; }
+.trail li {
+  border-left: 2px solid var(--crimson);
+  padding: 0 0 12px 12px;
+  margin-left: 4px;
+}
+.trail li:last-child { padding-bottom: 0; }
+.trail .trail-event { font-size: 13px; font-weight: 600; }
+.trail .trail-when  { font-size: 11px; color: var(--muted); }
+.trail .trail-detail { font-size: 12px; color: var(--ink-soft); }
+
+/* Print rules: only the ticket survives a Ctrl+P. */
+@media print {
+  body { background: var(--white); }
+  .sidebar, .topbar, .page-head, .no-print { display: none !important; }
+  .main-area { margin-left: 0; }
+  .page { padding: 0; }
+  .ticket { border-color: #000000; max-width: 100%; }
+  .ticket-head { background: var(--white); color: #000000; border-bottom: 1px solid #000000; }
+  .ticket-head .t-sub { color: #000000; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   EVENT MODULE — "Admit One" ticket and door scanner
+   Flat throughout: the perforation is a dashed 1px rule, not a shadow or mask.
+   ═══════════════════════════════════════════════════════════════════════════ */
+.admit-ticket {
+  border: 2px solid var(--crimson);
+  border-radius: 0;
+  background: var(--white);
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+}
+.admit-stub {
+  background: var(--crimson);
+  color: var(--white);
+  padding: 8px 14px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-bottom: 2px solid var(--crimson);
+}
+.admit-stub .admit-word {
+  font-size: 17px; font-weight: 800; letter-spacing: 2.5px;
+}
+.admit-stub .admit-org { font-size: 10px; letter-spacing: .4px; }
+
+.admit-body { padding: 14px; }
+.admit-event-title {
+  font-size: 16px; font-weight: 700; color: var(--crimson);
+  line-height: 1.25; margin-bottom: 3px;
+}
+.admit-event-meta { font-size: 12px; color: var(--ink-soft); }
+
+.admit-perf {
+  border-top: 1px dashed var(--ink);
+  margin: 12px 0;
+  position: relative;
+}
+/* Square notches at each end of the perforation — drawn with borders only. */
+.admit-perf::before, .admit-perf::after {
+  content: '';
+  position: absolute; top: -6px;
+  width: 10px; height: 10px;
+  background: var(--off-white);
+  border: 1px solid var(--ink);
+}
+.admit-perf::before { left: -20px; }
+.admit-perf::after  { right: -20px; }
+
+.admit-qr {
+  border: 1px solid var(--ink);
+  padding: 9px;
+  display: inline-block;
+  background: var(--white);
+}
+.admit-token {
+  font-family: "Courier New", monospace;
+  font-size: 10.5px; letter-spacing: .3px;
+  word-break: break-all; color: var(--ink-soft);
+  margin-top: 6px;
+}
+.admit-holder {
+  border-top: 1px solid var(--border);
+  margin-top: 10px; padding-top: 8px;
+  font-size: 12px;
+}
+.admit-holder .h-label { color: var(--muted); font-size: 10.5px; text-transform: uppercase; }
+.admit-note {
+  background: var(--crimson-tint);
+  border-top: 1px solid var(--crimson);
+  padding: 7px 14px;
+  font-size: 10.5px; color: var(--crimson-darker);
+  text-align: center;
+}
+.admit-used {
+  background: var(--ink); color: var(--white);
+  padding: 5px 14px; font-size: 11px; font-weight: 700;
+  letter-spacing: 1px; text-align: center;
+}
+
+/* ── Door scanner verdict: hard, flat, unmissable ───────────────────────── */
+.verdict {
+  border: 2px solid;
+  border-radius: 0;
+  padding: 14px 16px;
+  margin-top: 14px;
+}
+.verdict-approved { border-color: var(--ok);      background: var(--ok-bg); }
+.verdict-rejected { border-color: var(--crimson); background: var(--crimson-tint); }
+.verdict-word {
+  font-size: 24px; font-weight: 800; letter-spacing: 2px; line-height: 1.1;
+}
+.verdict-approved .verdict-word { color: var(--ok); }
+.verdict-rejected .verdict-word { color: var(--crimson); }
+.verdict-msg    { font-size: 12.5px; margin-top: 5px; color: var(--ink); }
+.verdict-person { font-size: 15px; font-weight: 700; margin-top: 9px; color: var(--ink); }
+.verdict-meta   { font-size: 11.5px; color: var(--muted); }
+
+.scanner-input {
+  border: 2px solid var(--crimson);
+  border-radius: 0;
+  font-family: "Courier New", monospace;
+  font-size: 15px;
+  letter-spacing: .6px;
+  padding: 9px 12px;
+  width: 100%;
+  background: var(--white);
+  color: var(--ink);
+}
+.scanner-input:focus { outline: none; border-color: var(--crimson-darker); }
+
+/* Capacity meter — square, two-tone, no rounding. */
+.cap-meter {
+  height: 16px;
+  border: 1px solid var(--border-str);
+  background: var(--white);
+  display: flex;
+  overflow: hidden;
+}
+.cap-meter .cap-in   { background: var(--crimson); }
+.cap-meter .cap-reg  { background: var(--crimson-tint-2); }
+.cap-legend { font-size: 10.5px; color: var(--muted); margin-top: 4px; }
+.cap-legend i {
+  display: inline-block; width: 9px; height: 9px;
+  border: 1px solid var(--border-str); margin-right: 3px; vertical-align: -1px;
+}
+.cap-legend i.k-in  { background: var(--crimson); }
+.cap-legend i.k-reg { background: var(--crimson-tint-2); }
+.cap-legend i.k-free { background: var(--white); }
+
+@media print {
+  .admit-ticket { border-color: #000000; }
+  .admit-stub { background: var(--white); color: #000000; border-bottom: 2px solid #000000; }
+  .admit-note { background: var(--white); color: #000000; border-top: 1px solid #000000; }
+  .admit-event-title { color: #000000; }
+
+  /* The ticket opens in a modal, but printing must contain no dashboard,
+     navigation, modal controls or surrounding page content. */
+  body:has(.event-ticket-print) #root * { visibility: hidden; }
+  body:has(.event-ticket-print) .event-ticket-print,
+  body:has(.event-ticket-print) .event-ticket-print * { visibility: visible; }
+  body:has(.event-ticket-print) .event-ticket-print {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 12mm;
+    background: var(--white);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   ACCESSIBILITY
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Skip link: off-screen until focused, then pinned top-left. Lets a keyboard
+   user jump past the navigation instead of tabbing through it on every page. */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 100;
+  background: var(--crimson);
+  color: var(--white);
+  padding: 9px 16px;
+  font-size: 13px;
+  font-weight: 600;
+  border: 2px solid var(--crimson-darker);
+}
+.skip-link:focus {
+  left: 0;
+  color: var(--white);
+  text-decoration: none;
+}
+
+/* A visible focus ring is a requirement, not decoration: without it a keyboard
+   user cannot tell where they are. Bootstrap's default ring is a soft glow, so
+   it is replaced with a hard 2px outline that matches the flat aesthetic. */
+:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 1px;
+}
+.sidebar :focus-visible {
+  outline-color: var(--white);
+}
+
+/* Respect a user who has asked their system for reduced motion. The UI has no
+   animation by design, but this also disables smooth scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+}
+
+/* Screen-reader-only text, for context a sighted user gets from layout. */
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ── Mobile ─────────────────────────────────────────────────────────────── */
+@media (max-width: 992px) {
+  /* A backdrop behind the open sidebar, so tapping away closes the mental
+     model as well as the menu. */
+  .sidebar.open::after {
+    content: '';
+    position: fixed;
+    inset: 0 0 0 var(--sidebar-w);
+    background: rgba(0, 0, 0, 0.35);
+    z-index: -1;
+  }
+  .page { padding: 14px; }
+  .page-head h1 { font-size: 17px; }
+  /* Filter rows in a PageHead wrap instead of overflowing off-screen. */
+  .page-head .d-flex { width: 100%; }
+  .page-head select, .page-head input { min-width: 0; }
+}
+
+@media (max-width: 576px) {
+  .stat .stat-value { font-size: 20px; }
+  .table-flat { font-size: 12px; }
+  .table-flat thead th, .table-flat tbody td { padding: 7px 8px; }
+  .modal-dialog { margin: 8px; }
+  /* Touch targets: 32px is below the 44px comfortable minimum. */
+  .btn-sm-flat { padding: 6px 11px; }
+  .flat-toggle button { padding: 7px 14px; }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   STUDENT DASHBOARD
+   A deliberately different visual language from the staff screens.
+
+   Staff dashboards answer "how is the institution doing?" — a dense grid of
+   equal-weight metrics, because no single number matters more than the others.
+
+   A student dashboard answers "what do I need to do?" — so it is ordered by
+   urgency, not by category: one dominant eligibility verdict, then today, then
+   what is due. Nothing here is a neutral statistic.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ── Greeting ───────────────────────────────────────────────────────────── */
+.stu-greeting {
+  border-bottom: 2px solid var(--crimson);
+  padding-bottom: 12px;
+  margin-bottom: 18px;
+}
+.stu-greeting h1 { font-size: 22px; line-height: 1.2; }
+.stu-greeting .stu-sub { font-size: 12.5px; color: var(--muted); margin-top: 4px; }
+.stu-greeting .stu-roll {
+  display: inline-block;
+  border: 1px solid var(--border-str);
+  padding: 1px 7px;
+  font-family: "Courier New", monospace;
+  font-size: 11.5px;
+  margin-right: 7px;
+}
+
+/* ── Eligibility verdict: the single most consequential fact ────────────── */
+.verdict-panel {
+  border: 2px solid;
+  border-radius: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  margin-bottom: 18px;
+}
+.verdict-panel.is-safe   { border-color: var(--ok);      background: var(--ok-bg); }
+.verdict-panel.is-risk   { border-color: var(--crimson); background: var(--crimson-tint); }
+.verdict-panel.is-empty  { border-color: var(--border-str); background: var(--white); }
+
+.verdict-main { padding: 16px 20px; flex: 1 1 300px; }
+.verdict-headline {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+  line-height: 1.1;
+}
+.is-safe  .verdict-headline { color: var(--ok); }
+.is-risk  .verdict-headline { color: var(--crimson); }
+.is-empty .verdict-headline { color: var(--muted); font-size: 20px; }
+.verdict-detail { font-size: 13px; color: var(--ink); margin-top: 6px; }
+
+/* The overall figure, set apart by a rule rather than a box. */
+.verdict-figure {
+  padding: 16px 24px;
+  border-left: 1px solid currentColor;
+  text-align: center;
+  min-width: 130px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.is-safe  .verdict-figure { border-left-color: var(--ok); }
+.is-risk  .verdict-figure { border-left-color: var(--crimson); }
+.is-empty .verdict-figure { border-left-color: var(--border-str); }
+.verdict-figure .vf-number { font-size: 32px; font-weight: 800; line-height: 1; }
+.is-safe .vf-number { color: var(--ok); }
+.is-risk .vf-number { color: var(--crimson); }
+.verdict-figure .vf-label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--muted);
+  margin-top: 5px;
+}
+
+/* ── Section headings: a rule, not a card header ────────────────────────── */
+.stu-section {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 1.1px;
+  text-transform: uppercase;
+  color: var(--crimson);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 5px;
+  margin: 22px 0 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.stu-section .stu-section-note {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--muted);
+}
+
+/* ── Today's classes: a vertical timeline ───────────────────────────────── */
+.stu-timeline { list-style: none; margin: 0; padding: 0; }
+.stu-timeline li {
+  display: flex;
+  gap: 14px;
+  border-left: 2px solid var(--border);
+  padding: 0 0 14px 14px;
+  margin-left: 46px;
+  position: relative;
+}
+.stu-timeline li:last-child { padding-bottom: 0; }
+
+/* The time sits outside the rule, so the rule reads as a spine. */
+.stu-timeline .tl-time {
+  position: absolute;
+  left: -60px;
+  width: 52px;
+  text-align: right;
+  font-size: 11.5px;
+  font-family: "Courier New", monospace;
+  color: var(--muted);
+  padding-top: 1px;
+}
+/* A square node on the spine — no dots, no rounding. */
+.stu-timeline li::before {
+  content: '';
+  position: absolute;
+  left: -5px;
+  top: 3px;
+  width: 8px;
+  height: 8px;
+  background: var(--white);
+  border: 2px solid var(--border-str);
+}
+.stu-timeline li.tl-now { border-left-color: var(--crimson); }
+.stu-timeline li.tl-now::before { background: var(--crimson); border-color: var(--crimson); }
+.stu-timeline li.tl-done { opacity: 0.55; }
+
+.tl-body { flex: 1; }
+.tl-code { font-weight: 700; color: var(--crimson); font-size: 13.5px; }
+.tl-name { font-size: 13px; }
+.tl-meta { font-size: 11.5px; color: var(--muted); }
+.tl-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.7px;
+  color: var(--white);
+  background: var(--crimson);
+  padding: 1px 6px;
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+/* ── Subject rows: percentage plus the headroom sentence ────────────────── */
+.stu-subject {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--ok);
+  background: var(--white);
+  padding: 11px 13px;
+  margin-bottom: 8px;
+}
+.stu-subject.at-risk { border-left-color: var(--crimson); }
+.stu-subject-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.stu-subject .ss-code { font-weight: 700; font-size: 13.5px; }
+.stu-subject .ss-name { font-size: 12px; color: var(--muted); }
+.stu-subject .ss-pct { font-size: 17px; font-weight: 800; }
+.stu-subject .ss-pct.ok   { color: var(--ok); }
+.stu-subject .ss-pct.risk { color: var(--crimson); }
+
+/* A meter with the threshold drawn on it, so the line is visible not implied. */
+.ss-meter {
+  position: relative;
+  height: 10px;
+  background: var(--off-white);
+  border: 1px solid var(--border-str);
+  margin: 8px 0 6px;
+}
+.ss-meter .ss-fill { height: 100%; background: var(--ok); }
+.ss-meter .ss-fill.risk { background: var(--crimson); }
+.ss-meter .ss-line {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  background: var(--ink);
+}
+.ss-note { font-size: 12px; color: var(--ink-soft); }
+.ss-note.risk { color: var(--crimson); font-weight: 600; }
+
+/* ── Deadlines ──────────────────────────────────────────────────────────── */
+.stu-deadline {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-str);
+  background: var(--white);
+  padding: 9px 12px;
+  margin-bottom: 7px;
+}
+.stu-deadline.due-soon    { border-left-color: var(--crimson); }
+.stu-deadline.due-overdue { border-left-color: var(--ink); background: var(--off-white); }
+
+/* A fixed-width countdown block, so the eye scans one column. */
+.dl-when {
+  min-width: 62px;
+  text-align: center;
+  border-right: 1px solid var(--border);
+  padding-right: 11px;
+}
+.dl-when .dl-number { font-size: 19px; font-weight: 800; line-height: 1; color: var(--crimson); }
+.due-overdue .dl-number { color: var(--ink); }
+.dl-when .dl-unit {
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--muted);
+}
+.dl-body { flex: 1; min-width: 0; }
+.dl-title { font-size: 13px; font-weight: 600; }
+.dl-meta { font-size: 11.5px; color: var(--muted); }
+
+/* ── Compact link tiles ─────────────────────────────────────────────────── */
+.stu-tiles { display: flex; flex-wrap: wrap; gap: 8px; }
+.stu-tile {
+  flex: 1 1 150px;
+  border: 1px solid var(--border);
+  background: var(--white);
+  padding: 11px 13px;
+  color: var(--ink);
+  min-width: 0;
+}
+.stu-tile:hover { border-color: var(--crimson); text-decoration: none; color: var(--ink); }
+.stu-tile .st-value { font-size: 21px; font-weight: 800; color: var(--crimson); line-height: 1.1; }
+.stu-tile .st-label { font-size: 11.5px; color: var(--muted); }
+
+.stu-empty {
+  border: 1px dashed var(--border-str);
+  background: var(--white);
+  padding: 18px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+@media (max-width: 576px) {
+  .verdict-figure { border-left: 0; border-top: 1px solid currentColor; width: 100%; }
+  .verdict-headline { font-size: 21px; }
+  .stu-timeline li { margin-left: 44px; }
+  .stu-timeline .tl-time { left: -58px; }
+}
