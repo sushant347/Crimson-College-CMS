@@ -12,6 +12,10 @@ Kamana Koirala (24080714) · Sabina Khanal (24080731)
 
 ---
 
+## Campus CMS
+
+Admins can edit the campus menu, preview it by role, publish feature flags and automate complaint and event workflows. Open **Campus CMS** after signing in as an Admin. [Engineering review and administrator guide](docs/CMS-REVIEW.md)
+
 ## Technology stack
 
 | Layer | Technology |
@@ -35,7 +39,7 @@ campus-service-hub/
 │   ├── app/
 │   │   ├── main.py            FastAPI entry point, CORS, static mount
 │   │   ├── database.py        Engine, SessionLocal, Base, get_db dependency
-│   │   ├── models.py          All 13 entities (SQLAlchemy 2.0 declarative)
+│   │   ├── models.py          All 17 entities (SQLAlchemy 2.0 declarative)
 │   │   ├── schemas.py         Pydantic request/response contracts
 │   │   ├── dependencies.py    get_current_user, RoleChecker, audit helper
 │   │   ├── core/
@@ -54,8 +58,7 @@ campus-service-hub/
 │   ├── scripts/
 │   │   ├── seed_db.py         Async seeder — the whole college, ~254k rows
 │   │   └── seed_data/         Curriculum catalogue + Nepali name pools
-│   ├── tests/                 205 pytest tests + shared fixtures
-│   ├── Dockerfile             Multi-stage build
+│   ├── tests/                 API, migration and service tests
 │   ├── requirements.txt
 │   └── .env.example
 ├── frontend/
@@ -63,7 +66,7 @@ campus-service-hub/
 │   │   ├── api/               axios client + endpoint wrappers
 │   │   ├── components/        Layout, ProtectedRoute, Charts, Common
 │   │   ├── context/           AuthContext
-│   │   ├── pages/             17 route components, incl.
+│   │   ├── pages/             Campus screens, including
 │   │   │                      StudentAcademics, TeacherAcademics,
 │   │   │                      ComplaintsPanel
 │   │   ├── styles/theme.css   Crimson & white flat design system
@@ -71,13 +74,11 @@ campus-service-hub/
 │   │   ├── App.jsx            Route table with per-route role guards
 │   │   └── main.jsx
 │   ├── vite.config.js         Dev proxy to the FastAPI server
-│   ├── Dockerfile             Build + nginx runtime
 │   ├── nginx.conf             Static serving and API reverse proxy
 │   └── package.json
 ├── .github/workflows/ci.yml   Tests, migrations, build, security sweep
 ├── docs/
-├── docker-compose.yml         Full stack: db, migrate, backend, frontend
-└── .env.docker.example        Copy to .env before the first compose up
+└── start.ps1                  Windows development launcher
 ```
 
 ---
@@ -92,9 +93,8 @@ campus-service-hub/
 >
 > **Just want to run it?**
 >
-> ```bash
-> ./start.sh          # macOS / Linux / Git Bash
-> start.bat           # Windows
+> ```powershell
+> .\start.ps1
 > ```
 >
 > One command sets everything up and launches it. See **[RUNNING.md](RUNNING.md)**
@@ -648,42 +648,9 @@ pools spanning the communities a Rupandehi roll actually contains.
 
 ## Deployment
 
-```bash
-cp .env.docker.example .env      # then edit: set real passwords and SECRET_KEY
-docker compose up -d --build
-```
+Build the frontend with `npm ci` and `npm run build` from `frontend`. Serve `dist` through an HTTPS reverse proxy that forwards `/api` and `/static` to FastAPI. The supplied nginx configuration uses the upstream name `backend`.
 
-The app is then on <http://localhost>, with the API proxied at `/api`.
-
-| Service | Role |
-|---|---|
-| `db` | MySQL 8 with a healthcheck that *authenticates* rather than just pinging |
-| `migrate` | Runs `alembic upgrade head`, then exits |
-| `backend` | uvicorn, 4 workers, `--proxy-headers` |
-| `frontend` | nginx serving the built bundle and reverse-proxying the API |
-
-Decisions behind the compose file:
-
-* **Migrations are a separate one-shot service.** Putting `alembic upgrade` in
-  the API's start command would have four uvicorn workers racing to migrate the
-  same database simultaneously. `service_completed_successfully` makes the API
-  wait for it.
-* **Healthcheck ordering, not just `depends_on`.** A MySQL container reports
-  "started" long before it accepts connections, so the migration would lose the
-  race on a cold boot.
-* **Compose fails fast on missing secrets.** `${SECRET_KEY:?...}` refuses to
-  start without a real key rather than silently booting with a default.
-* **Only nginx is published.** The database and API are reachable only on the
-  internal network.
-* **Same origin in production.** The bundle calls `/api` on its own origin and
-  nginx proxies it, so CORS never applies and no credentialed cross-origin
-  request has to be permitted.
-* **Non-root containers.** Both images run as an unprivileged user, and the
-  backend's compiler toolchain stays in the build stage.
-* **Uploads live in a named volume**, so rebuilding the image does not delete
-  every photograph students have posted.
-
----
+Install the dependencies in `backend/requirements.txt`, set the database connection and signing secret, and apply `alembic upgrade head` before starting Uvicorn. Set `DEBUG=False` for production. Persist the upload directory across releases. The CMS worker runs inside the API process. Configure `CMS_WEBHOOK_URL` when the campus has an HTTPS receiver for automation events.
 
 ## Notice targeting
 
