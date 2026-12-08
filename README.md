@@ -14,7 +14,7 @@ Kamana Koirala (24080714) · Sabina Khanal (24080731)
 
 ## Campus CMS
 
-Admins can edit the campus menu, preview it by role, publish feature flags and automate complaint and event workflows. Open **Campus CMS** after signing in as an Admin. [Engineering review and administrator guide](docs/CMS-REVIEW.md)
+Admins can edit the campus menu, preview it by role, publish feature flags and automate complaint, event and talent-review workflows. Students can submit projects to the searchable talent showcase, faculty review their department’s entries, and admins curate the campus selection. Deployments with two administrators can enable independent approval for CMS releases. Open **Campus CMS** after signing in as an Admin. [Engineering review and administrator guide](docs/CMS-REVIEW.md)
 
 ## Technology stack
 
@@ -39,7 +39,7 @@ campus-service-hub/
 │   ├── app/
 │   │   ├── main.py            FastAPI entry point, CORS, static mount
 │   │   ├── database.py        Engine, SessionLocal, Base, get_db dependency
-│   │   ├── models.py          All 17 entities (SQLAlchemy 2.0 declarative)
+│   │   ├── models.py          All 18 entities (SQLAlchemy 2.0 declarative)
 │   │   ├── schemas.py         Pydantic request/response contracts
 │   │   ├── dependencies.py    get_current_user, RoleChecker, audit helper
 │   │   ├── core/

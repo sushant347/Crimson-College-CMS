@@ -2,7 +2,7 @@
 
 ## Architecture
 
-The campus application has a React 18 single-page frontend built with Vite, a FastAPI service and a relational database managed by Alembic. FastAPI registers 116 feature operations in 12 routers under `/api`, alongside separate health endpoints. SQLAlchemy maps 17 tables at revision `0008`. The browser and API share a cookie session. The sidebar, route guards and API each use the signed-in role, and the API applies department or ownership constraints where a role alone is insufficient.
+The campus application has a React 18 single-page frontend built with Vite, a FastAPI service and a relational database managed by Alembic. FastAPI registers 121 feature operations in 13 routers under `/api`, alongside separate health endpoints. SQLAlchemy maps 18 tables at revision `0009`. The browser and API share a cookie session. The sidebar, route guards and API each use the signed-in role, and the API applies department or ownership constraints where a role alone is insufficient.
 
 | Area | What happens in the application | Source |
 | --- | --- | --- |
@@ -27,6 +27,18 @@ Sign in as an Admin and open **Campus CMS** in the sidebar. The editor keeps loc
 4. Under **Releases**, restore an earlier published version or the original campus defaults. The restore writes a new release and retains the previous versions. A version conflict returns HTTP 409 and keeps the local editor contents available until reload.
 5. Under **Activity**, inspect the event, record identifier, rule, release and outcome. Complete an open review once the campus office has handled it.
 
+## Campus talent showcase
+
+Students open **Talent showcase** from the campus menu or their profile. They submit a project title, primary skill, campus description and private evidence. Faculty can review pending entries belonging to their department. Admins can review across departments. A decision includes feedback visible to the student. A conditional database update lets only the first review of a pending entry succeed.
+
+Approved projects become searchable by skill or title for signed-in campus members. The directory shows the student's name, department and project description. Evidence and reviewer feedback stay out of directory responses. An Admin can feature or unpublish an approved entry. Students can withdraw their own approved or pending entries. A database constraint requires featured entries to be approved.
+
+To automate exhibition planning, add a **Talent project approved** rule under **Campus CMS → Automations**. Select **Open a review task**, optionally enter a primary skill and publish. Approval writes the project decision, audit record and any matching jobs in one transaction.
+
+## Independent release approval
+
+For campuses with at least two active Admin accounts, set `CMS_REQUIRE_PEER_APPROVAL=true` on every API instance and restart. The draft author saves a proposal. A second Admin opens **Releases**, examines the changed navigation, rules and flags alongside the live values, and publishes the reviewed version. Concurrent edits invalidate the version being approved. Restoring an earlier release also creates a draft for a second administrator. The policy defaults to off for existing installations with one administrator.
+
 ## What a publication changes
 
 | Operation | Interface | Persistence |
@@ -37,11 +49,11 @@ Sign in as an Admin and open **Campus CMS** in the sidebar. The editor keeps loc
 | Process campus events | Complaint and event creation APIs | The business transaction enqueues one job per matching rule. Each job retains its release and action details so later edits leave scheduled work intact. |
 | Inspect or complete work | `GET /api/cms/jobs`, `POST /api/cms/jobs/{id}/complete` | The job list supports cursor pagination. A conditional update allows only an open review to transition to done. |
 
-The worker polls every five seconds while the API is running. A database uniqueness constraint reserves up to 20 action slots per calendar minute across workers. Excess work stays queued. Configuration validation limits each release to 16 rules, 100 navigation items and five levels. The built-in notification and review actions do not emit either supported trigger.
+The worker polls every five seconds while the API is running. A database uniqueness constraint reserves up to 20 action slots per calendar minute across workers. Excess work stays queued. Configuration validation limits each release to 16 rules, 100 navigation items and five levels. The built-in notification and review actions never emit a supported trigger.
 
 ## Delivery and operation
 
-The two event types are `complaint.created` and `event.created`. Conditions compare the complaint category or event venue. The approved actions are an admin-targeted notice, an internal review task and an HTTPS webhook. Admins choose the action and message. The deployment operator supplies the webhook destination in `CMS_WEBHOOK_URL`. External delivery includes a job-specific idempotency key and does not follow redirects.
+The three event types are `complaint.created`, `event.created` and `talent.approved`. Conditions compare the complaint category, event venue or primary skill. The approved actions are an admin-targeted notice, an internal review task and an HTTPS webhook. Admins choose the action and message. The deployment operator supplies the webhook destination in `CMS_WEBHOOK_URL`. External delivery includes a job-specific idempotency key and does not follow redirects.
 
 Local actions and job completion commit together. Webhooks cross a network boundary. A failed HTTP attempt is visible in Activity. An interrupted in-flight attempt becomes uncertain after five minutes. Operators should reconcile such jobs against the receiver's idempotency log. A configuration rollback changes future matching and leaves previous deliveries and open tasks in their recorded state.
 
