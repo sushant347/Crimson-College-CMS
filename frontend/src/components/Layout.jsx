@@ -40,7 +40,7 @@ const MODULE_FOR_PATH = {
 }
 
 const TITLES = {
-  '/cms': 'Campus CMS', '/dashboard': 'Dashboard', '/notices': 'Notice Board', '/schedule': 'Class Schedule',
+  '/talent': 'Talent showcase', '/cms': 'Campus CMS', '/dashboard': 'Dashboard', '/notices': 'Notice Board', '/schedule': 'Class Schedule',
   '/academics': 'My Academics', '/academics/entry': 'Attendance & Marks',
   '/assignments': 'Assignments',
   '/subjects': 'Subjects', '/complaints': 'Complaints', '/events': 'Events',

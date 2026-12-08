@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { errorMessage } from '../api/client'
 import { authApi, userApi } from '../api/endpoints'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Alert, Card, Field, PageHead, useConfirm } from '../components/Common'
 import { useAuth } from '../context/AuthContext'
 import { DEPARTMENTS, formatDate, semesterOptions, semestersFor } from '../utils/format'
@@ -76,6 +76,7 @@ export default function Profile() {
   return (
     <>
       <PageHead title="My profile" subtitle="Account details and security" />
+      <Link to="/talent" className="btn btn-outline-crimson mb-3">Campus talent showcase</Link>
 
       <Alert onClose={() => setError('')}>{error}</Alert>
       <Alert kind="ok" onClose={() => setOk('')}>{ok}</Alert>

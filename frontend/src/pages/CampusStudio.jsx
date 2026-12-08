@@ -124,11 +124,11 @@ export default function CampusStudio() {
         {tab === 'Automations' && <>
           {doc.rules.map((r, i) => <div key={i} className="border-bottom pb-3 mb-3 d-flex flex-wrap gap-2 align-items-end">
             <Field title="Rule name"><input className="form-control" value={r.name} onChange={e => ruleChange(i, { name: e.target.value })} /></Field>
-            <Options title="Trigger" value={r.event} values={{ 'complaint.created': 'Complaint filed', 'event.created': 'Event created' }}
+            <Options title="Trigger" value={r.event} values={{ 'complaint.created': 'Complaint filed', 'event.created': 'Event created', 'talent.approved': 'Talent project approved' }}
               onChange={v => ruleChange(i, { event: v, equals: null })} />
             {r.event === 'complaint.created' ? <Options title="Category" value={r.equals || ''} values={{ '': 'Any category', ...Object.fromEntries(workspace.categories.map(c => [c, c])) }}
               onChange={v => ruleChange(i, { equals: v || null })} /> :
-              <Field title="Venue (blank for any)"><input className="form-control" value={r.equals || ''} onChange={e => ruleChange(i, { equals: e.target.value || null })} /></Field>}
+              <Field title={r.event === 'talent.approved' ? 'Skill (blank for any)' : 'Venue (blank for any)'}><input className="form-control" value={r.equals || ''} onChange={e => ruleChange(i, { equals: e.target.value || null })} /></Field>}
             <Options title="Action" value={r.action} values={workspace.webhook_available ? actions : { admin_notice: actions.admin_notice, review_task: actions.review_task, ...(r.action === 'webhook' ? { webhook: actions.webhook } : {}) }}
               onChange={v => ruleChange(i, { action: v })} />
             <Field title="Message"><input className="form-control" maxLength={200} value={r.message} onChange={e => ruleChange(i, { message: e.target.value })} /></Field>
@@ -137,9 +137,20 @@ export default function CampusStudio() {
           <button className={btn} disabled={doc.rules.length >= 16} onClick={() => update({ rules: [...doc.rules,
             { name: '', event: 'complaint.created', equals: null, action: 'review_task', message: '' }] })}>Add automation</button>
         </>}
+        {tab === 'Releases' && workspace.version !== workspace.live && <section className="mb-3">
+          <h3 className="h6">Changes from the live release</h3>
+          {['navigation', 'flags', 'rules'].map(key => {
+            const live = workspace.live_document?.[key]
+            if (JSON.stringify(live) === JSON.stringify(doc[key])) return null
+            return <details key={key}><summary>{key}</summary><div className="row">
+              {Object.entries({ Live: live, Proposed: doc[key] }).map(([name, value]) => <div className="col-md-6" key={name}>
+                <b>{name}</b><pre className="border p-2">{JSON.stringify(value, null, 2)}</pre></div>)}
+            </div></details>
+          })}
+        </section>}
         {tab === 'Releases' && <div>{[...workspace.history, { id: 0 }].map(row => <div key={row.id} className="d-flex justify-content-between align-items-center border-bottom py-2">
           <span>{row.id ? 'Version ' + row.id : 'Campus defaults'} {row.created_at && <small> · {row.created_at.replace('T', ' ').slice(0, 16)}</small>}</span>
-          <button className={btn} disabled={dirty || workspace.live === row.id} onClick={() => release(() => api.post('/cms/rollback/' + row.id, expected), 'Version restored.')}>Restore</button>
+          <button className={btn} disabled={dirty || workspace.live === row.id} onClick={() => release(() => api.post('/cms/rollback/' + row.id, expected), workspace.peer_approval ? 'Restore saved for independent approval.' : 'Version restored.')}>{workspace.peer_approval ? 'Propose restore' : 'Restore'}</button>
         </div>)}</div>}
         {tab === 'Activity' && <>
           <div><button className={btn} onClick={() => run(refreshJobs)}>Refresh activity</button></div>
@@ -154,9 +165,10 @@ export default function CampusStudio() {
           })}>Load older activity</button>}
         </>}
       </div>
+      {workspace.peer_approval && <p className="small">{workspace.own_draft ? 'Another administrator must publish your draft.' : 'Independent approval is enabled for publication and rollback.'}</p>}
       <div className="d-flex gap-2">
         <button className={btn} disabled={!dirty} onClick={() => release(() => api.put('/cms/draft', { ...expected, document: doc }), 'Draft saved.')}>Save draft</button>
-        <button className="btn btn-crimson" disabled={dirty || workspace.version === workspace.live}
+        <button className="btn btn-crimson" disabled={dirty || workspace.version === workspace.live || (workspace.peer_approval && workspace.own_draft)}
           onClick={() => release(() => api.post('/cms/publish', expected), 'Campus configuration published.')}>Publish draft</button>
       </div>
     </fieldset>}
