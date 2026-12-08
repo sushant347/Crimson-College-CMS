@@ -7,10 +7,11 @@ Interactive docs:
     http://localhost:8000/docs
 """
 
+import asyncio
 import logging
 import time
 import uuid
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request, status
@@ -22,6 +23,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from app.services.campus_events import run_worker
 from app.api.router import api_router
 from app.core.audit import AuditMiddleware
 from app.core.config import settings
@@ -82,8 +84,14 @@ async def lifespan(app: FastAPI):
         settings.APP_NAME, settings.APP_VERSION, settings.DEBUG,
         "/docs" if settings.DEBUG else "disabled",
     )
-    yield
-    logger.info("Shutting down")
+    worker = asyncio.create_task(run_worker())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
+        logger.info("Shutting down")
 
 
 app = FastAPI(

@@ -74,6 +74,8 @@ from app.core.email import (
 )
 from app.services.qr_service import generate_tracking_token, make_qr_data_uri
 
+from app.services.campus_events import emit
+
 router = APIRouter(prefix="/complaints", tags=["Complaints"])
 
 staff_or_above = require_min_role(UserRole.TEACHER)
@@ -230,6 +232,7 @@ def file_complaint(
         db, current_user, "FILE_COMPLAINT", "Complaint", complaint.complaint_id,
         f"{payload.category.value}: {complaint.title}", request,
     )
+    emit(db, "complaint.created", complaint.complaint_id, complaint.category.value)
     db.commit()
     db.refresh(complaint)
 

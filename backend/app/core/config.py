@@ -80,6 +80,15 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "Campus Service Hub <no-reply@campushub.local>"
     EMAIL_ENABLED: bool = False
+    CMS_WEBHOOK_URL: str | None = None
+
+    @field_validator("CMS_WEBHOOK_URL")
+    @classmethod
+    def https_receiver(cls, value):
+        from urllib.parse import urlsplit
+        if value and (urlsplit(value).scheme != "https" or not urlsplit(value).hostname):
+            raise ValueError("CMS_WEBHOOK_URL requires an absolute HTTPS URL")
+        return value or None
 
     # ── Storage / business rules ─────────────────────────────────────────────
     UPLOAD_DIR: str = "uploads"

@@ -80,6 +80,8 @@ from app.schemas import (
 from app.core.email import notify_event_registration
 from app.services.qr_service import generate_tracking_token, make_qr_data_uri
 
+from app.services.campus_events import emit
+
 router = APIRouter(prefix="/events", tags=["Events"])
 
 organizer_or_above = require_min_role(UserRole.TEACHER)   # door staff and up
@@ -318,6 +320,7 @@ def create_event(
     db.flush()
     write_audit_log(db, current_user, "CREATE", "Event", event.event_id,
                     f"{event.title} @ {event.venue} cap={event.capacity}", request)
+    emit(db, "event.created", event.event_id, event.venue)
     db.commit()
     db.refresh(event)
     return _decorate(db, event, None, (0, 0))
