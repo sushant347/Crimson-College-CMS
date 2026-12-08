@@ -27,7 +27,7 @@ Design notes
   direction can be traversed or eagerly loaded.
 
 * **One clock.** Every timestamp column carries a Python-side
-  ``default=datetime.now`` *as well as* ``server_default=func.now()``. The
+  ``default=datetime.now`` *as well as* ``server_default=func.current_timestamp()``. The
   server default alone is not enough: it asks the database for the time, while
   the application compares those values against ``datetime.now()`` in its own
   process. A database container running UTC and an application container running
@@ -59,6 +59,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -145,6 +146,7 @@ class User(Base):
 
     __tablename__ = "users"
     __table_args__ = (
+        UniqueConstraint("email"),
         Index("ix_users_role_active", "role", "is_active"),
         {"comment": "Authentication and role assignment for all system actors"},
     )
@@ -182,10 +184,10 @@ class User(Base):
     )
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
     updated_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(),
+        DateTime, default=_clock_now, server_default=func.current_timestamp(),
         onupdate=_clock_now, nullable=True
     )
 
@@ -258,6 +260,8 @@ class StudentProfile(Base):
 
     __tablename__ = "student_profiles"
     __table_args__ = (
+        UniqueConstraint("user_id"),
+        UniqueConstraint("roll_no"),
         Index("ix_student_dept_sem", "department", "semester"),
         {"comment": "Academic profile attached to a Student user"},
     )
@@ -265,18 +269,17 @@ class StudentProfile(Base):
     student_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.user_id", ondelete="CASCADE"),
-        unique=True,
         index=True,
         nullable=False,
     )
-    roll_no: Mapped[str] = mapped_column(String(30), unique=True, index=True, nullable=False)
+    roll_no: Mapped[str] = mapped_column(String(30), index=True, nullable=False)
     full_name: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
     semester: Mapped[int] = mapped_column(Integer, index=True, nullable=False)
     department: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
     phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     batch_year: Mapped[Optional[int]] = mapped_column(Integer, index=True, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     # ── Relationships ────────────────────────────────────────────────────────
@@ -312,6 +315,7 @@ class Subject(Base):
 
     __tablename__ = "subjects"
     __table_args__ = (
+        UniqueConstraint("code"),
         Index("ix_subject_sem_dept", "semester", "department"),
         {"comment": "Courses offered, each assigned to a teacher"},
     )
@@ -327,7 +331,7 @@ class Subject(Base):
         ForeignKey("users.user_id", ondelete="SET NULL"), index=True, nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     # ── Relationships ────────────────────────────────────────────────────────
@@ -419,7 +423,7 @@ class Attendance(Base):
         ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     student: Mapped["StudentProfile"] = relationship(
@@ -442,6 +446,7 @@ class Result(Base):
         UniqueConstraint("student_id", "subject_id", "exam_type", name="uq_result_unique_entry"),
         Index("ix_result_subject_exam", "subject_id", "exam_type"),
         Index("ix_result_student_exam", "student_id", "exam_type"),
+        Index("ix_results_published", "is_published"),
         Index("ix_result_published", "is_published", "created_at"),
         {"comment": "Internal and semester examination marks"},
     )
@@ -460,14 +465,14 @@ class Result(Base):
     max_marks: Mapped[float] = mapped_column(Float, default=100.0, nullable=False)
     # Marks stay invisible to students until a Faculty member publishes them.
     is_published: Mapped[bool] = mapped_column(
-        Boolean, default=False, index=True, nullable=False
+        Boolean, default=False, nullable=False
     )
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     published_by: Mapped[Optional[int]] = mapped_column(
         ForeignKey("users.user_id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     student: Mapped["StudentProfile"] = relationship("StudentProfile", back_populates="results")
@@ -503,7 +508,7 @@ class Assignment(Base):
     due_date: Mapped[date_type] = mapped_column(Date, index=True, nullable=False)
     file_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     subject: Mapped["Subject"] = relationship("Subject", back_populates="assignments")
@@ -520,6 +525,7 @@ class Complaint(Base):
 
     __tablename__ = "complaints"
     __table_args__ = (
+        UniqueConstraint("qr_token"),
         Index("ix_complaint_status_created", "status", "created_at"),
         Index("ix_complaint_category_status", "category", "status"),
         Index("ix_complaint_assignee_status", "assigned_to", "status"),
@@ -551,10 +557,10 @@ class Complaint(Base):
     qr_token: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     resolution_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
     updated_at: Mapped[Optional[datetime]] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(),
+        DateTime, default=_clock_now, server_default=func.current_timestamp(),
         onupdate=_clock_now, index=True, nullable=True
     )
     resolved_at: Mapped[Optional[datetime]] = mapped_column(DateTime, index=True, nullable=True)
@@ -591,7 +597,7 @@ class Event(Base):
         ForeignKey("users.user_id", ondelete="SET NULL"), index=True, nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     creator: Mapped[Optional["User"]] = relationship("User", back_populates="events_created")
@@ -628,6 +634,7 @@ class EventRegistration(Base):
 
     __tablename__ = "event_registrations"
     __table_args__ = (
+        UniqueConstraint("qr_token"),
         UniqueConstraint("event_id", "student_id", name="uq_registration_unique"),
         # The capacity guarantee: one row per seat, enforced by the database.
         UniqueConstraint("event_id", "seat_no", name="uq_registration_seat"),
@@ -648,7 +655,7 @@ class EventRegistration(Base):
     checked_in: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
     checked_in_at: Mapped[Optional[datetime]] = mapped_column(DateTime, index=True, nullable=True)
     registered_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     event: Mapped["Event"] = relationship("Event", back_populates="registrations")
@@ -693,7 +700,7 @@ class LostFoundItem(Base):
     )
     reported_date: Mapped[date_type] = mapped_column(Date, index=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     reporter: Mapped["User"] = relationship("User", back_populates="lost_found_reports")
@@ -728,7 +735,7 @@ class Notice(Base):
     target_dept: Mapped[Optional[str]] = mapped_column(String(80), index=True, nullable=True)
     is_pinned: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     author: Mapped[Optional["User"]] = relationship("User", back_populates="notices_posted")
@@ -759,6 +766,7 @@ class PasswordResetToken(Base):
 
     __tablename__ = "password_reset_tokens"
     __table_args__ = (
+        UniqueConstraint("token_hash"),
         # The lookup performed on every reset attempt.
         Index("ix_reset_token_hash_expiry", "token_hash", "expires_at"),
         Index("ix_reset_user_created", "user_id", "created_at"),
@@ -775,7 +783,7 @@ class PasswordResetToken(Base):
     used_at: Mapped[Optional[datetime]] = mapped_column(DateTime, index=True, nullable=True)
     requested_ip: Mapped[Optional[str]] = mapped_column(String(45), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     user: Mapped["User"] = relationship("User", back_populates="reset_tokens")
@@ -818,10 +826,10 @@ class LoginAttempt(Base):
     attempt_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     email: Mapped[str] = mapped_column(String(255), index=True, nullable=False)
     ip_address: Mapped[Optional[str]] = mapped_column(String(45), index=True, nullable=True)
-    successful: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    successful: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("0"), index=True, nullable=False)
     user_agent: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     attempted_at: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     def __repr__(self) -> str:  # pragma: no cover
@@ -867,7 +875,7 @@ class AuditLog(Base):
     user_agent: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
     timestamp: Mapped[datetime] = mapped_column(
-        DateTime, default=_clock_now, server_default=func.now(), index=True, nullable=False
+        DateTime, default=_clock_now, server_default=func.current_timestamp(), index=True, nullable=False
     )
 
     user: Mapped[Optional["User"]] = relationship("User", back_populates="audit_logs")

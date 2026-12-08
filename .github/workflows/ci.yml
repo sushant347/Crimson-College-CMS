@@ -120,15 +120,7 @@ jobs:
           DB_USER: root
           DB_PASSWORD: ci-root-password
           DB_NAME: campus_hub_db
-        run: |
-          alembic revision --autogenerate -m "ci-drift-check" --rev-id ci_drift
-          if grep -qE "op\.(create_table|add_column|drop_column|alter_column)" \
-               alembic/versions/ci_drift_*.py; then
-            echo "::error::Models and migrations have drifted apart:"
-            cat alembic/versions/ci_drift_*.py
-            exit 1
-          fi
-          rm -f alembic/versions/ci_drift_*.py
+        run: alembic check
 
       - name: Seed and verify the demo dataset
         env:
