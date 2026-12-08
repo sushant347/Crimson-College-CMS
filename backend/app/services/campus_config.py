@@ -49,7 +49,7 @@ class NavNode(StrictModel):
 
 class Rule(StrictModel):
     name: Label
-    event: Literal["complaint.created", "event.created"]
+    event: Literal["complaint.created", "event.created", "talent.approved"]
     equals: Label | None = None
     action: Literal["admin_notice", "review_task", "webhook"]
     message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]

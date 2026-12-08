@@ -84,6 +84,13 @@
           "feature_flag": null
         },
         {
+          "label": "Talent showcase",
+          "route": "/talent",
+          "icon": "✦",
+          "required_permission": "campus",
+          "feature_flag": null
+        },
+        {
           "label": "Lost & Found",
           "route": "/lost-found",
           "icon": "◎",
