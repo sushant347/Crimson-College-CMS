@@ -47,6 +47,7 @@ from typing import List, Optional
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     JSON,
     Date,
     DateTime,
@@ -910,4 +911,25 @@ class AutomationJob(Base):
     status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
     minute: Mapped[Optional[datetime]]
     slot: Mapped[Optional[int]]
+    created_at: Mapped[datetime] = mapped_column(default=_clock_now)
+
+
+class TalentEntry(Base):
+    """A student's project with a private evidence statement and moderation record."""
+    __tablename__ = "talent_entries"
+    __table_args__ = (
+        Index("ix_talent_status_id", "status", "id"),
+        CheckConstraint("status IN ('pending','approved','declined','withdrawn','removed')", name="ck_talent_status"),
+        CheckConstraint("featured = false OR status = 'approved'", name="ck_talent_featured"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    student_id: Mapped[int] = mapped_column(ForeignKey("student_profiles.student_id", ondelete="CASCADE"), index=True)
+    title: Mapped[str] = mapped_column(String(100))
+    skill: Mapped[str] = mapped_column(String(60))
+    summary: Mapped[str] = mapped_column(String(800))
+    evidence: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    featured: Mapped[bool] = mapped_column(default=False)
+    feedback: Mapped[Optional[str]] = mapped_column(String(500))
+    reviewer_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.user_id", ondelete="SET NULL"))
     created_at: Mapped[datetime] = mapped_column(default=_clock_now)
