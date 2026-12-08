@@ -142,7 +142,7 @@ def async_database_url(override: str | None) -> str:
     """
     if override:
         return override
-    url = settings.DATABASE_URL
+    url = settings.database_url
     if url.startswith("mysql+pymysql://"):
         return url.replace("mysql+pymysql://", "mysql+aiomysql://", 1)
     if url.startswith("sqlite://") and "+aiosqlite" not in url:
