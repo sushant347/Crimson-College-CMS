@@ -2,7 +2,7 @@
 
 ## Architecture
 
-The campus application has a React 18 single-page frontend built with Vite, a FastAPI service and a relational database managed by Alembic. FastAPI registers 121 feature operations in 13 routers under `/api`, alongside separate health endpoints. SQLAlchemy maps 18 tables at revision `0009`. The browser and API share a cookie session. The sidebar, route guards and API each use the signed-in role, and the API applies department or ownership constraints where a role alone is insufficient.
+The campus application has a React 18 single-page frontend built with Vite, a FastAPI service and a relational database managed by Alembic. FastAPI registers 122 feature operations in 13 routers under `/api`, alongside separate health endpoints. SQLAlchemy maps 18 tables at revision `0009`. The browser and API share a cookie session. The sidebar, route guards and API each use the signed-in role, and the API applies department or ownership constraints where a role alone is insufficient.
 
 | Area | What happens in the application | Source |
 | --- | --- | --- |
@@ -26,6 +26,16 @@ Sign in as an Admin and open **Campus CMS** in the sidebar. The editor keeps loc
 3. Under **Automations**, choose a campus event, an optional equality condition and an approved action. For example, match a filed complaint with category **Infrastructure** and open a facilities review task.
 4. Under **Releases**, restore an earlier published version or the original campus defaults. The restore writes a new release and retains the previous versions. A version conflict returns HTTP 409 and keeps the local editor contents available until reload.
 5. Under **Activity**, inspect the event, record identifier, rule, release and outcome. Complete an open review once the campus office has handled it.
+
+## Appearance and navigation
+
+In **Campus CMS → Appearance**, edit the site name, college name, brand initials, primary color, sign-in message and optional campus banner. Choose comfortable or compact spacing and a left sidebar, right sidebar or top navigation on desktop. Mobile retains its menu toggle. The preview shows the draft brand colors and text. The server checks contrast before saving. Banner and branding text appear on the sign-in page and are public.
+
+Use **Navigation** to add or reorder groups and links, change their labels, choose a destination and limit visibility by role or feature flag. Page titles follow the published menu labels. Save the draft and publish it when ready. The open editor applies the release immediately. Other active sessions refresh on focus or within one minute. Restoring a release also restores its appearance. Older releases inherit the original college theme.
+
+## Analytics loading
+
+The summary, attendance, complaints and event panels load independently. A failed request displays a retry in the affected panel. The date selector reloads only attendance. The subject table requests totals while other API consumers can still request the complete daily series. Faculty see their scoped academic totals and campus event participation. The system-wide PDF remains an Admin action.
 
 ## Campus talent showcase
 

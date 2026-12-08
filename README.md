@@ -14,7 +14,7 @@ Kamana Koirala (24080714) · Sabina Khanal (24080731)
 
 ## Campus CMS
 
-Admins can edit the campus menu, preview it by role, publish feature flags and automate complaint, event and talent-review workflows. Students can submit projects to the searchable talent showcase, faculty review their department’s entries, and admins curate the campus selection. Deployments with two administrators can enable independent approval for CMS releases. Open **Campus CMS** after signing in as an Admin. [Engineering review and administrator guide](docs/CMS-REVIEW.md)
+Admins can edit branding, sign-in copy, campus banners, navigation position and spacing under **Appearance**. They can edit the campus menu, preview it by role, publish feature flags and automate complaint, event and talent-review workflows. Students can submit projects to the searchable talent showcase, faculty review their department’s entries, and admins curate the campus selection. Deployments with two administrators can enable independent approval for CMS releases. Open **Campus CMS** after signing in as an Admin. [Engineering review and administrator guide](docs/CMS-REVIEW.md)
 
 ## Technology stack
 
