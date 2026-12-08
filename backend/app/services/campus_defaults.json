@@ -1,0 +1,143 @@
+{
+  "navigation": [
+    {
+      "label": "Overview",
+      "children": [
+        {
+          "label": "My Day",
+          "route": "/dashboard",
+          "icon": "▣",
+          "required_permission": "student",
+          "feature_flag": null
+        },
+        {
+          "label": "Dashboard",
+          "route": "/dashboard",
+          "icon": "▣",
+          "required_permission": "staff",
+          "feature_flag": null
+        },
+        {
+          "label": "Notice Board",
+          "route": "/notices",
+          "icon": "▤",
+          "required_permission": "campus",
+          "feature_flag": null
+        }
+      ]
+    },
+    {
+      "label": "Academics",
+      "children": [
+        {
+          "label": "Class Schedule",
+          "route": "/schedule",
+          "icon": "▦",
+          "required_permission": "campus",
+          "feature_flag": null
+        },
+        {
+          "label": "My Academics",
+          "route": "/academics",
+          "icon": "◈",
+          "required_permission": "student",
+          "feature_flag": null
+        },
+        {
+          "label": "Attendance & Marks",
+          "route": "/academics/entry",
+          "icon": "☑",
+          "required_permission": "staff",
+          "feature_flag": null
+        },
+        {
+          "label": "Assignments",
+          "route": "/assignments",
+          "icon": "✎",
+          "required_permission": "campus",
+          "feature_flag": null
+        },
+        {
+          "label": "Subjects",
+          "route": "/subjects",
+          "icon": "▥",
+          "required_permission": "faculty",
+          "feature_flag": null
+        }
+      ]
+    },
+    {
+      "label": "Campus Services",
+      "children": [
+        {
+          "label": "Complaints",
+          "route": "/complaints",
+          "icon": "⚑",
+          "required_permission": "campus",
+          "feature_flag": null
+        },
+        {
+          "label": "Events",
+          "route": "/events",
+          "icon": "★",
+          "required_permission": "campus",
+          "feature_flag": null
+        },
+        {
+          "label": "Lost & Found",
+          "route": "/lost-found",
+          "icon": "◎",
+          "required_permission": "campus",
+          "feature_flag": null
+        },
+        {
+          "label": "Receipt Lookup",
+          "route": "/verify",
+          "icon": "▩",
+          "required_permission": "staff",
+          "feature_flag": null
+        }
+      ]
+    },
+    {
+      "label": "Administration",
+      "children": [
+        {
+          "label": "Analytics",
+          "route": "/analytics",
+          "icon": "◲",
+          "required_permission": "faculty",
+          "feature_flag": null
+        },
+        {
+          "label": "User Management",
+          "route": "/users",
+          "icon": "◧",
+          "required_permission": "faculty",
+          "feature_flag": null
+        },
+        {
+          "label": "Audit Trail",
+          "route": "/audit-logs",
+          "icon": "☰",
+          "required_permission": "admin",
+          "feature_flag": null
+        }
+      ]
+    },
+    {
+      "label": "Account",
+      "children": [
+        {
+          "label": "My Profile",
+          "route": "/profile",
+          "icon": "◔",
+          "required_permission": "campus",
+          "feature_flag": null
+        }
+      ]
+    }
+  ],
+  "flags": {},
+  "rules": []
+}
