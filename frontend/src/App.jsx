@@ -41,6 +41,7 @@ const TeacherAcademics = lazy(() => import('./pages/TeacherAcademics'))
 const Subjects = lazy(() => import('./pages/Subjects'))
 const Users = lazy(() => import('./pages/Users'))
 const AdminDashboard = lazy(() => import('./pages/AdminDashboard'))
+const CampusStudio = lazy(() => import('./pages/CampusStudio'))
 const AuditLogPanel = lazy(() => import('./pages/AuditLogPanel'))
 const Verify = lazy(() => import('./pages/Verify'))
 const NotFound = lazy(() => import('./pages/NotFound'))
@@ -105,6 +106,7 @@ export default function App() {
 
         {/* The audit trail is Admin-only: it reveals who did what, so a Teacher
             could infer which student filed which complaint. */}
+        <Route path="/cms" element={<ProtectedRoute allow={ADMIN}><Page><CampusStudio /></Page></ProtectedRoute>} />
         <Route path="/audit-logs" element={
           <ProtectedRoute allow={ADMIN}><Page><AuditLogPanel /></Page></ProtectedRoute>} />
         <Route path="/verify" element={

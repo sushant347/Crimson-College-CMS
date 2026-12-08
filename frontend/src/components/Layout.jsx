@@ -5,46 +5,25 @@ import ErrorBoundary from './ErrorBoundary'
 import { useAuth } from '../context/AuthContext'
 import { initials } from '../utils/format'
 
-/** Nav entries with the roles allowed to see each one. */
-/**
- * Navigation.
- *
- * Each entry carries an `accent`, which colours a small bar beside its label.
- * With sixteen screens across four roles, hue is a faster way to find your
- * place than reading every label — and it costs nothing, because the colour is
- * the same one the destination page uses for its own heading.
- */
-const NAV = [
-  { section: 'Overview', items: [
-    { to: '/dashboard', label: 'My Day', icon: '▣', accent: 'home', roles: ['Student'] },
-    { to: '/dashboard', label: 'Dashboard', icon: '▣', accent: 'home', roles: ['Teacher', 'Faculty', 'Admin'] },
-    { to: '/notices', label: 'Notice Board', icon: '▤', accent: 'notices', roles: ['Student', 'Teacher', 'Faculty', 'Admin'] },
-  ]},
-  { section: 'Academics', items: [
-    { to: '/schedule', label: 'Class Schedule', icon: '▦', accent: 'academics', roles: ['Student', 'Teacher', 'Faculty', 'Admin'] },
-    { to: '/academics', label: 'My Academics', icon: '◈', accent: 'academics', roles: ['Student'] },
-    { to: '/academics/entry', label: 'Attendance & Marks', icon: '☑', accent: 'academics', roles: ['Teacher', 'Faculty', 'Admin'] },
-    { to: '/assignments', label: 'Assignments', icon: '✎', accent: 'academics', roles: ['Student', 'Teacher', 'Faculty', 'Admin'] },
-    { to: '/subjects', label: 'Subjects', icon: '▥', accent: 'academics', roles: ['Faculty', 'Admin'] },
-  ]},
-  { section: 'Campus Services', items: [
-    { to: '/complaints', label: 'Complaints', icon: '⚑', accent: 'complaints', roles: ['Student', 'Teacher', 'Faculty', 'Admin'] },
-    { to: '/events', label: 'Events', icon: '★', accent: 'events', roles: ['Student', 'Teacher', 'Faculty', 'Admin'] },
-    { to: '/lost-found', label: 'Lost & Found', icon: '◎', accent: 'lostfound', roles: ['Student', 'Teacher', 'Faculty', 'Admin'] },
-    { to: '/verify', label: 'Receipt Lookup', icon: '▩', accent: 'complaints', roles: ['Teacher', 'Faculty', 'Admin'] },
-  ]},
-  { section: 'Administration', items: [
-    { to: '/analytics', label: 'Analytics', icon: '◲', accent: 'admin', roles: ['Faculty', 'Admin'] },
-    { to: '/users', label: 'User Management', icon: '◧', accent: 'admin', roles: ['Faculty', 'Admin'] },
-    { to: '/audit-logs', label: 'Audit Trail', icon: '☰', accent: 'admin', roles: ['Admin'] },
-  ]},
-  { section: 'Account', items: [
-    { to: '/profile', label: 'My Profile', icon: '◔', accent: 'home', roles: ['Student', 'Teacher', 'Faculty', 'Admin'] },
-  ]},
-]
+import api from '../api/client'
+
+function MenuTree({ nodes, close }) {
+  return nodes.map((node, index) => node.route ? (
+    <NavLink key={index} to={node.route} data-accent={MODULE_FOR_PATH[node.route] || 'home'}
+      className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`} onClick={close}>
+      <span className="nav-dot" aria-hidden="true" />
+      <span className="ico" aria-hidden="true">{node.icon}</span>{node.label}
+    </NavLink>
+  ) : (
+    <div key={index}><div className="sidebar-section">{node.label}</div>
+      <MenuTree nodes={node.children} close={close} />
+    </div>
+  ))
+}
 
 /** Which module a path belongs to, so the page can take its accent. */
 const MODULE_FOR_PATH = {
+  '/cms': 'admin',
   '/notices': 'notices',
   '/schedule': 'academics',
   '/academics': 'academics',
@@ -61,7 +40,7 @@ const MODULE_FOR_PATH = {
 }
 
 const TITLES = {
-  '/dashboard': 'Dashboard', '/notices': 'Notice Board', '/schedule': 'Class Schedule',
+  '/cms': 'Campus CMS', '/dashboard': 'Dashboard', '/notices': 'Notice Board', '/schedule': 'Class Schedule',
   '/academics': 'My Academics', '/academics/entry': 'Attendance & Marks',
   '/assignments': 'Assignments',
   '/subjects': 'Subjects', '/complaints': 'Complaints', '/events': 'Events',
@@ -74,6 +53,24 @@ export default function Layout() {
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
+
+  const [menu, setMenu] = useState([])
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    const load = () => api.get('/cms/navigation').then(({ data }) => {
+      if (active) { setMenu(data); setFailed(false) }
+    }).catch(() => { if (active) setFailed(true) })
+    setMenu([])
+    load()
+    window.addEventListener('campus-published', load)
+    window.addEventListener('focus', load)
+    return () => {
+      active = false
+      window.removeEventListener('campus-published', load)
+      window.removeEventListener('focus', load)
+    }
+  }, [role, user?.user_id])
 
   const handleLogout = () => { logout(); navigate('/login') }
 
@@ -99,24 +96,11 @@ export default function Layout() {
           </span>
         </div>
 
-        {NAV.map((group) => {
-          const items = group.items.filter((item) => item.roles.includes(role))
-          if (!items.length) return null
-          return (
-            <div key={group.section}>
-              <div className="sidebar-section">{group.section}</div>
-              {items.map((item) => (
-                <NavLink key={item.to} to={item.to}
-                         data-accent={item.accent}
-                         className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}
-                         onClick={() => setOpen(false)}>
-                  <span className="nav-dot" aria-hidden="true" />
-                  <span className="ico" aria-hidden="true">{item.icon}</span>{item.label}
-                </NavLink>
-              ))}
-            </div>
-          )
-        })}
+        <nav id="main-navigation" aria-label="Campus pages">
+          {failed && <NavLink className="sidebar-link" to="/dashboard">Dashboard</NavLink>}
+          <MenuTree nodes={menu} close={() => setOpen(false)} />
+          {role === 'Admin' && <NavLink className="sidebar-link" to="/cms">Campus CMS</NavLink>}
+        </nav>
 
         <div className="sidebar-footer">
           Signed in as<br /><b style={{ color: '#FFFFFF' }}>{role}</b>
