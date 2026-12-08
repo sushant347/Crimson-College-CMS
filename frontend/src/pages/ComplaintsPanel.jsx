@@ -20,10 +20,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { errorMessage } from '../api/client'
 import { complaintApi, userApi } from '../api/endpoints'
 import { Alert, Card, Empty, Field, Loader, Modal, PageHead, Stat, useConfirm } from '../components/Common'
+import { useAppearance } from '../context/AppearanceContext'
 import { useAuth } from '../context/AuthContext'
 import { COMPLAINT_CATEGORIES, COMPLAINT_STATUSES, formatDateTime } from '../utils/format'
 
-const CRIMSON = '#C8102E'
 
 /** Transitions the backend permits, mirrored so the dropdown only offers valid moves. */
 const ALLOWED_TRANSITIONS = {
@@ -42,12 +42,13 @@ function statusPill(status) {
    Printable flat ticket
    ═══════════════════════════════════════════════════════════════════════════ */
 function ComplaintTicket({ receipt, complaint }) {
+  const appearance = useAppearance()
   if (!receipt) return null
   return (
     <div className="ticket">
       <div className="ticket-head">
         <div className="t-title">COMPLAINT RECEIPT</div>
-        <div className="t-sub">Campus Service Hub · Crimson College of Technology</div>
+        <div className="t-sub">{appearance.site_name} · {appearance.institution}</div>
       </div>
 
       <div className="ticket-body">
@@ -59,7 +60,7 @@ function ComplaintTicket({ receipt, complaint }) {
               size={172}
               level="M"
               includeMargin={false}
-              fgColor={CRIMSON}
+              fgColor={appearance.accent}
               bgColor="#FFFFFF"
             />
           </div>

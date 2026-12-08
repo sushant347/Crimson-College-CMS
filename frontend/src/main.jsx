@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router-dom'
 import 'bootstrap/dist/css/bootstrap.min.css'
 import './styles/theme.css'   // loaded after Bootstrap so the flat theme wins
 
+import { AppearanceProvider } from './context/AppearanceContext'
 import App from './App'
 import { ConfirmProvider } from './components/Common'
 import ErrorBoundary from './components/ErrorBoundary'
@@ -18,7 +19,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
       <BrowserRouter>
         <AuthProvider>
           <ConfirmProvider>
-            <App />
+            <AppearanceProvider><App /></AppearanceProvider>
           </ConfirmProvider>
         </AuthProvider>
       </BrowserRouter>

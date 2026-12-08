@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { errorMessage } from '../api/client'
 import { Alert } from '../components/Common'
+import { useAppearance } from '../context/AppearanceContext'
 import { useAuth } from '../context/AuthContext'
 
 // These must be accounts the seeder actually creates. They previously named
@@ -24,6 +25,7 @@ const DEPARTMENT_SLUGS = [
 
 export default function Login() {
   const { login, isAuthenticated, loading } = useAuth()
+  const appearance = useAppearance()
   const navigate = useNavigate()
   const [form, setForm] = useState({ email: '', password: '' })
   const [error, setError] = useState('')
@@ -50,11 +52,9 @@ export default function Login() {
   return (
     <div className="auth-shell">
       <section className="auth-brand">
-        <h1>Campus Service Hub</h1>
+        <h1>{appearance.site_name}</h1>
         <p className="lead-sub">
-          One platform for academics, complaints, events, lost &amp; found and
-          notices — for students, teachers, faculty and administrators of
-          Crimson College of Technology.
+          {appearance.login_message} <strong>{appearance.institution}</strong>
         </p>
         <ul>
           <li>Attendance, results and performance in one place</li>
@@ -69,6 +69,7 @@ export default function Login() {
           <h2>Sign in</h2>
           <p className="auth-hint">Use your college account to continue.</p>
 
+          {appearance.announcement && <div className="campus-banner mb-3">{appearance.announcement}</div>}
           <Alert onClose={() => setError('')}>{error}</Alert>
 
           <form onSubmit={submit}>

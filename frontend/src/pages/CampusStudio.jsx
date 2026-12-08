@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import AppearanceEditor from '../components/AppearanceEditor'
 import api, { errorMessage } from '../api/client'
 
 const audiences = { campus: 'Everyone', student: 'Students', staff: 'All staff', faculty: 'Faculty and admins', admin: 'Admins' }
@@ -97,7 +98,7 @@ export default function CampusStudio() {
     {feedback && <p role="status" className="alert alert-success">{feedback}</p>}
     {workspace && <fieldset disabled={busy} className="border-0 p-0">
       <div className="d-flex flex-wrap gap-2 mb-3">
-        {['Navigation', 'Feature flags', 'Automations', 'Releases', 'Activity'].map(name =>
+        {['Navigation', 'Appearance', 'Feature flags', 'Automations', 'Releases', 'Activity'].map(name =>
           <button key={name} aria-pressed={tab === name} className={tab === name ? 'btn btn-crimson' : btn} onClick={() => {
             setTab(name)
             if (name === 'Activity') run(refreshJobs)
@@ -105,6 +106,7 @@ export default function CampusStudio() {
       </div>
       <div className="card p-3 mb-3">
         <h2 className="h5">{tab}</h2>
+        {tab === 'Appearance' && <AppearanceEditor value={doc.appearance} onChange={appearance => update({ appearance })} />}
         {tab === 'Navigation' && <>
           <NavigationEditor nodes={doc.navigation} routes={workspace.routes} flags={doc.flags} change={navigation => update({ navigation })} />
           <div className="d-flex align-items-end gap-2 mt-3">
@@ -139,7 +141,7 @@ export default function CampusStudio() {
         </>}
         {tab === 'Releases' && workspace.version !== workspace.live && <section className="mb-3">
           <h3 className="h6">Changes from the live release</h3>
-          {['navigation', 'flags', 'rules'].map(key => {
+          {['appearance', 'navigation', 'flags', 'rules'].map(key => {
             const live = workspace.live_document?.[key]
             if (JSON.stringify(live) === JSON.stringify(doc[key])) return null
             return <details key={key}><summary>{key}</summary><div className="row">

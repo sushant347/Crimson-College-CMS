@@ -5,6 +5,7 @@ import ErrorBoundary from './ErrorBoundary'
 import { useAuth } from '../context/AuthContext'
 import { initials } from '../utils/format'
 
+import { useAppearance } from '../context/AppearanceContext'
 import api from '../api/client'
 
 function MenuTree({ nodes, close }) {
@@ -19,6 +20,24 @@ function MenuTree({ nodes, close }) {
       <MenuTree nodes={node.children} close={close} />
     </div>
   ))
+}
+
+function TopMenu({ nodes, close }) {
+  return nodes.map((node, i) => node.route ? <MenuTree key={i} nodes={[node]} close={close} /> :
+    <details key={i} name="campus-menu" className="campus-nav-group">
+      <summary>{node.label}</summary>
+      <div className="campus-nav-dropdown"><MenuTree nodes={node.children} close={close} /></div>
+    </details>)
+}
+
+function titleFor(nodes, path) {
+  for (const node of nodes) {
+    if (node.route === path) return node.label
+    if (node.children) {
+      const found = titleFor(node.children, path)
+      if (found) return found
+    }
+  }
 }
 
 /** Which module a path belongs to, so the page can take its accent. */
@@ -50,6 +69,7 @@ const TITLES = {
 
 export default function Layout() {
   const { user, role, logout, profile } = useAuth()
+  const appearance = useAppearance()
   const navigate = useNavigate()
   const location = useLocation()
   const [open, setOpen] = useState(false)
@@ -57,16 +77,22 @@ export default function Layout() {
   const [menu, setMenu] = useState([])
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    let active = true
-    const load = () => api.get('/cms/navigation').then(({ data }) => {
-      if (active) { setMenu(data); setFailed(false) }
-    }).catch(() => { if (active) setFailed(true) })
+    let controller
+    const load = () => {
+      controller?.abort()
+      controller = new AbortController()
+      const { signal } = controller
+      api.get('/cms/navigation', { signal }).then(({ data }) => {
+        if (!signal.aborted) { setMenu(data); setFailed(false) }
+      }).catch(() => { if (!signal.aborted) setFailed(true) })
+    }
     setMenu([])
     load()
+    const timer = window.setInterval(() => { if (!document.hidden) load() }, 60000)
     window.addEventListener('campus-published', load)
     window.addEventListener('focus', load)
     return () => {
-      active = false
+      controller?.abort(); window.clearInterval(timer)
       window.removeEventListener('campus-published', load)
       window.removeEventListener('focus', load)
     }
@@ -80,8 +106,12 @@ export default function Layout() {
   useEffect(() => { setOpen(false) }, [location.pathname])
   const displayName = profile?.full_name || user?.email?.split('@')[0] || 'User'
 
+  const closeMenu = () => {
+    setOpen(false)
+    document.querySelectorAll('.campus-nav-group[open]').forEach(group => { group.open = false })
+  }
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-navigation={appearance.navigation_layout} data-density={appearance.density}>
       {/* Keyboard users tab here first and can jump past the navigation
           instead of tabbing through every link on every page. */}
       <a href="#main-content" className="skip-link">Skip to main content</a>
@@ -89,16 +119,16 @@ export default function Layout() {
       <aside className={`sidebar ${open ? 'open' : ''}`}
              aria-label="Main navigation">
         <div className="sidebar-brand d-flex align-items-center">
-          <span className="brand-mark">CS</span>
+          <span className="brand-mark">{appearance.mark}</span>
           <span>
-            <div className="brand-name">Campus Service Hub</div>
-            <div className="brand-sub">Crimson College of Technology</div>
+            <div className="brand-name">{appearance.site_name}</div>
+            <div className="brand-sub">{appearance.institution}</div>
           </span>
         </div>
 
         <nav id="main-navigation" aria-label="Campus pages">
           {failed && <NavLink className="sidebar-link" to="/dashboard">Dashboard</NavLink>}
-          <MenuTree nodes={menu} close={() => setOpen(false)} />
+          {appearance.navigation_layout === 'top' ? <TopMenu nodes={menu} close={closeMenu} /> : <MenuTree nodes={menu} close={closeMenu} />}
           {role === 'Admin' && <NavLink className="sidebar-link" to="/cms">Campus CMS</NavLink>}
         </nav>
 
@@ -115,7 +145,7 @@ export default function Layout() {
                     aria-expanded={open}
                     aria-controls="main-navigation"
                     onClick={() => setOpen((v) => !v)}>☰</button>
-            <span className="topbar-title">{TITLES[location.pathname] || 'Campus Service Hub'}</span>
+            <span className="topbar-title">{titleFor(menu, location.pathname) || TITLES[location.pathname] || appearance.site_name}</span>
           </div>
           <div className="topbar-user">
             <span className="avatar" aria-hidden="true">{initials(displayName)}</span>
@@ -128,6 +158,8 @@ export default function Layout() {
             </button>
           </div>
         </header>
+
+        {appearance.announcement && <div className="campus-banner">{appearance.announcement}</div>}
 
         {/* An inner boundary: a failing page keeps the navigation usable, so
             the user can simply click somewhere else. */}

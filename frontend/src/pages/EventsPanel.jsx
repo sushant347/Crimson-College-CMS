@@ -25,10 +25,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { errorMessage } from '../api/client'
 import { eventApi } from '../api/endpoints'
 import { Alert, Card, Empty, Field, Loader, Modal, PageHead, Stat, useConfirm } from '../components/Common'
+import { useAppearance } from '../context/AppearanceContext'
 import { useAuth } from '../context/AuthContext'
 import { formatDate, formatDateTime, isoDateTimeLocal } from '../utils/format'
 
-const CRIMSON = '#C8102E'
 
 export default function EventsPanel() {
   const { isStudent } = useAuth()
@@ -39,12 +39,13 @@ export default function EventsPanel() {
    PRINTABLE "ADMIT ONE" TICKET
    ═══════════════════════════════════════════════════════════════════════════ */
 function AdmitOneTicket({ ticket }) {
+  const appearance = useAppearance()
   if (!ticket) return null
   return (
     <div className="admit-ticket">
       <div className="admit-stub">
         <span className="admit-word">ADMIT ONE</span>
-        <span className="admit-org">CAMPUS SERVICE HUB</span>
+        <span className="admit-org">{appearance.site_name.toUpperCase()}</span>
       </div>
 
       <div className="admit-body">
@@ -66,7 +67,7 @@ function AdmitOneTicket({ ticket }) {
               size={176}
               level="M"
               includeMargin={false}
-              fgColor={CRIMSON}
+              fgColor={appearance.accent}
               bgColor="#FFFFFF"
             />
           </div>
