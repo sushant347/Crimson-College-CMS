@@ -7,8 +7,7 @@ lost & found and notices) into a single application.
 Submitted to **Crimson College of Technology**, Devinagar, Butwal
 (Affiliated to Pokhara University, Department of Science and Technology).
 
-**Team:** Asmita Subedi (24080703) · Bijaya Basyal (24080707) ·
-Kamana Koirala (24080714) · Sabina Khanal (24080731)
+**Team:** Sushant Gautam 
 
 ---
 
