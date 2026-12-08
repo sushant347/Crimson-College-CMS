@@ -8,6 +8,7 @@ from app.routers import (
     audit,
     auth,
     complaints,
+    cms,
     events,
     lost_found,
     notices,
@@ -18,6 +19,7 @@ from app.routers import (
 
 api_router = APIRouter()
 
+api_router.include_router(cms.router)
 api_router.include_router(auth.router)
 api_router.include_router(audit.router)
 api_router.include_router(users.router)
