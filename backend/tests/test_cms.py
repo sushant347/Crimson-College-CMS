@@ -118,3 +118,27 @@ def test_peer_approval_applies_to_publication_and_restore(client, users, registe
     assert workspace["live"] == 2 and workspace["own_draft"]
     assert publish(client, peer, 3).status_code == 403
     assert publish(client, author, 3).status_code == 200
+
+
+def test_branding_is_public_only_after_release_and_restores_with_navigation(client, users):
+    from app.models import CmsRevision
+    from app.database import SessionLocal
+    admin = users["admin"]
+    original = client.get(BASE + "/appearance").json()
+    # Simulate a pre-appearance deployment with an actual immutable old snapshot.
+    with SessionLocal.begin() as db:
+        db.add(CmsRevision(id=1, state="published", document={
+            "navigation": [{"label": "Home", "route": "/dashboard"}], "flags": {}, "rules": [],
+        }))
+    workspace = client.get(BASE + "/workspace", headers=admin).json()
+    assert workspace["document"]["appearance"] == original
+    document = workspace["document"]
+    document["appearance"].update(accent="#ffffff", navigation_layout="top", site_name="College portal")
+    assert save(client, admin, document, 1).status_code == 422
+    document["appearance"]["accent"] = "#164766"
+    assert save(client, admin, document, 1).status_code == 200
+    assert client.get(BASE + "/appearance").json() == original
+    assert publish(client, admin, 2).status_code == 200
+    assert client.get(BASE + "/appearance").json() == document["appearance"]
+    assert client.post(BASE + "/rollback/1", headers=admin, json={"expected_version": 3}).status_code == 200
+    assert client.get(BASE + "/appearance").json() == original

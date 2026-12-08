@@ -10,7 +10,7 @@ from app.core.config import settings
 from app.database import get_db
 from app.dependencies import get_current_user, require_min_role
 from app.models import AutomationJob, CmsRevision, ComplaintCategory, UserRole
-from app.services.campus_config import Configuration, DEFAULTS, ROUTES, StrictModel, latest, visible_menu
+from app.services.campus_config import Appearance, Configuration, DEFAULTS, ROUTES, StrictModel, latest, visible_menu, with_appearance
 
 router = APIRouter(prefix="/cms", tags=["Campus CMS"])
 admin = require_min_role(UserRole.ADMIN)
@@ -28,6 +28,12 @@ def describe(row):
     return {"id": row.id, "state": row.state, "created_at": row.created_at, "actor_id": row.actor_id}
 
 
+@router.get("/appearance", response_model=Appearance)
+def appearance(db: Session = Depends(get_db)):
+    live = latest(db, published=True)
+    return with_appearance(live.document if live else DEFAULTS)["appearance"]
+
+
 @router.get("/navigation")
 def navigation(db: Session = Depends(get_db), user=Depends(get_current_user)):
     live = latest(db, published=True)
@@ -40,11 +46,11 @@ def workspace(db: Session = Depends(get_db), user=Depends(admin)):
     history = db.scalars(select(CmsRevision).where(CmsRevision.state == "published")
                          .order_by(CmsRevision.id.desc()).limit(50))
     return {"version": head.id if head else 0, "live": live.id if live else 0,
-            "document": head.document if head else DEFAULTS, "history": [describe(row) for row in history],
+            "document": with_appearance(head.document if head else DEFAULTS), "history": [describe(row) for row in history],
             "routes": sorted(ROUTES), "categories": [c.value for c in ComplaintCategory],
             "peer_approval": settings.CMS_REQUIRE_PEER_APPROVAL,
             "own_draft": bool(head and head.state == "draft" and user.user_id == head.actor_id),
-            "live_document": live.document if live else DEFAULTS,
+            "live_document": with_appearance(live.document if live else DEFAULTS),
             "webhook_available": bool(settings.CMS_WEBHOOK_URL)}
 
 
@@ -74,8 +80,11 @@ def require_version(db, expected):
 
 @router.put("/draft")
 def draft(payload: Draft, request: Request, db: Session = Depends(get_db), user=Depends(admin)):
-    require_version(db, payload.expected_version)
-    return append(db, request, user, payload.expected_version, "draft", payload.document.model_dump(), "Saved draft")
+    head = require_version(db, payload.expected_version)
+    document = payload.document.model_dump()
+    if "appearance" not in payload.document.model_fields_set and head:
+        document["appearance"] = with_appearance(head.document)["appearance"]
+    return append(db, request, user, payload.expected_version, "draft", document, "Saved draft")
 
 
 def check_actions(document):

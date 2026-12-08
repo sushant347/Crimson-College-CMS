@@ -61,7 +61,33 @@ class Rule(StrictModel):
         return self
 
 
+class Appearance(StrictModel):
+    site_name: Label = "Campus Service Hub"
+    institution: Label = "Crimson College of Technology"
+    mark: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4)] = "CS"
+    accent: Annotated[str, StringConstraints(pattern=r"^#[0-9A-Fa-f]{6}$")] = "#C8102E"
+    navigation_layout: Literal["left", "right", "top"] = "left"
+    density: Literal["comfortable", "compact"] = "comfortable"
+    login_message: str = Field(default="One platform for academics, complaints, events, lost & found and notices.", max_length=240)
+    announcement: str = Field(default="", max_length=200)
+
+    @model_validator(mode="after")
+    def readable_accent(self):
+        channels = [int(self.accent[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+        luminance = sum(c * weight for c, weight in zip(linear, (0.2126, 0.7152, 0.0722)))
+        if 1.05 / (luminance + 0.05) < 4.5:
+            raise ValueError("Choose a darker accent so white navigation text remains readable.")
+        return self
+
+
+def with_appearance(document):
+    """Supply presentation defaults for snapshots saved before the appearance editor."""
+    return {**document, "appearance": Appearance(**document.get("appearance", {})).model_dump()}
+
+
 class Configuration(StrictModel):
+    appearance: Appearance = Field(default_factory=Appearance)
     navigation: list[NavNode] = Field(min_length=1, max_length=40)
     flags: dict[Flag, bool] = Field(max_length=40)
     rules: list[Rule] = Field(max_length=16)
