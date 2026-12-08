@@ -31,6 +31,17 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def compare_server_default(migration_context, inspected_column, metadata_column,
+                           inspected_default, metadata_default, rendered_default):
+    """MySQL 8 reflects a timestamp expression with an extra pair of parentheses."""
+    if migration_context.dialect.name == "mysql":
+        clock_defaults = {"now()", "(now())", "current_timestamp", "current_timestamp()"}
+        if (inspected_default or "").lower() in clock_defaults and (rendered_default or "").lower() in clock_defaults:
+            return False
+    # Delegate other defaults, including timestamp precision and ON UPDATE clauses.
+    return None
+
+
 def run_migrations_online() -> None:
     """Run migrations against a live connection."""
     connectable = engine_from_config(
@@ -43,7 +54,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             compare_type=True,
-            compare_server_default=True,
+            compare_server_default=compare_server_default,
             # SQLite cannot ALTER COLUMN, so Alembic emulates it by rebuilding
             # the table. MySQL supports ALTER natively and ignores this, so the
             # production path is unaffected — but it lets the whole chain be
