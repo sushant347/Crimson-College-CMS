@@ -177,13 +177,13 @@ export const analyticsApi = {
   teacher: () => api.get('/analytics/teacher'),
 
   /** 1. Attendance timeseries, grouped by date and subject. */
-  attendanceTrends: (params) => api.get('/analytics/attendance-trends', { params }),
+  attendanceTrends: (params, config) => api.get('/analytics/attendance-trends', { ...config, params }),
   /** 2. Complaint counts grouped by status. */
-  complaintResolution: (params) => api.get('/analytics/complaint-resolution', { params }),
+  complaintResolution: (params, config) => api.get('/analytics/complaint-resolution', { ...config, params }),
   /** 3. Event registrations versus actual check-ins. */
-  eventParticipation: (params) => api.get('/analytics/event-participation', { params }),
+  eventParticipation: (params, config) => api.get('/analytics/event-participation', { ...config, params }),
   /** Headline totals — same source as the PDF report. */
-  systemSummary: () => api.get('/analytics/system-summary'),
+  systemSummary: (config) => api.get('/analytics/system-summary', config),
 }
 
 /* ── Audit trail (Admin only) ───────────────────────────────────────────── */

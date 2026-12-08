@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Query, HTTPException
-from sqlalchemy import and_, case, func, or_, select, text
+from sqlalchemy import and_, case, extract, func, literal, or_, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
@@ -395,6 +395,7 @@ def attendance_trends(
     days: int = Query(default=30, ge=1, le=365, description="Rolling window length"),
     subject_id: Optional[int] = Query(default=None, ge=1),
     department: Optional[str] = Query(default=None, max_length=80),
+    subject_points: bool = Query(default=True, description="Include daily points for each subject"),
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin_or_faculty),
 ):
@@ -470,40 +471,33 @@ def attendance_trends(
         ))
 
     # ── Per-subject aggregate over the same axis ─────────────────────────────
+    dimensions = [Subject.subject_id, Subject.code, Subject.name]
+    if subject_points:
+        dimensions.append(Attendance.date)
     subject_rows = db.execute(
-        scoped(
-            select(
-                Subject.subject_id,
-                Subject.code,
-                Subject.name,
-                Attendance.date,
-                func.count(Attendance.attendance_id),
-                func.sum(PRESENT_CASE),
-            ).join(Subject, Subject.subject_id == Attendance.subject_id)
-        )
-        .group_by(Subject.subject_id, Subject.code, Subject.name, Attendance.date)
-        .order_by(Subject.code, Attendance.date)
+        scoped(select(
+            Subject.subject_id, Subject.code, Subject.name,
+            Attendance.date if subject_points else literal(None),
+            func.count(Attendance.attendance_id), func.sum(PRESENT_CASE),
+        ).select_from(Attendance).join(Subject, Subject.subject_id == Attendance.subject_id))
+        .group_by(*dimensions).order_by(Subject.code)
     ).all()
 
-    # Bucket into per-subject series, pre-padded so all series share the axis.
     buckets: Dict[int, Dict] = {}
     for subj_id, code, name, day, total, present in subject_rows:
-        bucket = buckets.setdefault(subj_id, {
-            "code": code,
-            "name": name,
-            "points": [
-                AttendanceTrendPoint(
-                    date=date.fromisoformat(label), present=0, absent=0, total=0,
-                    present_percentage=0.0, absent_percentage=0.0,
-                )
-                for label in labels
-            ],
-            "total": 0,
-            "present": 0,
-        })
+        if subj_id not in buckets:
+            buckets[subj_id] = {
+                "code": code, "name": name, "total": 0, "present": 0,
+                "points": [
+                    AttendanceTrendPoint(date=date.fromisoformat(label), present=0, absent=0, total=0,
+                                         present_percentage=0.0, absent_percentage=0.0)
+                    for label in labels
+                ] if subject_points else [],
+            }
+        bucket = buckets[subj_id]
         total, present = int(total or 0), int(present or 0)
         absent = total - present
-        position = label_index.get(day.isoformat())
+        position = label_index.get(day.isoformat()) if day else None
         if position is not None:
             bucket["points"][position] = AttendanceTrendPoint(
                 date=day, present=present, absent=absent, total=total,
@@ -563,11 +557,7 @@ def complaint_resolution(
     actually resolved — averaging over unresolved tickets, whose ``resolved_at``
     is NULL, would quietly understate the figure.
 
-    Timestamp arithmetic differs between backends (MySQL has
-    ``TIMESTAMPDIFF``, SQLite has ``julianday``), so the average is taken over an
-    expression built from ``func.julianday`` where available and falls back to a
-    Python mean otherwise — the fallback still only fetches the two timestamp
-    columns of resolved rows, never whole entities.
+    Turnaround uses the database dialect’s native duration expression.
 
     Faculty is confined to their own department, the same rule
     ``complaints.py``'s ``_apply_visibility`` applies to the live listing.
@@ -587,7 +577,7 @@ def complaint_resolution(
         base_filter.append(StudentProfile.department == department)
 
     def _query(*columns, extra: tuple = ()):
-        stmt = select(*columns)
+        stmt = select(*columns).select_from(Complaint)
         if department:
             stmt = stmt.join(StudentProfile, StudentProfile.student_id == Complaint.student_id)
         return stmt.where(*base_filter, *extra)
@@ -628,38 +618,15 @@ def complaint_resolution(
     ]
 
     # ── Mean turnaround, in SQL where the dialect allows it ──────────────────
-    avg_hours: Optional[float] = None
-    try:
-        avg_days = db.execute(
-            _query(
-                func.avg(
-                    func.julianday(Complaint.resolved_at)
-                    - func.julianday(Complaint.created_at)
-                ),
-                extra=(Complaint.resolved_at.is_not(None),),
-            )
-        ).scalar_one()
-        if avg_days is not None:
-            avg_hours = round(float(avg_days) * 24, 2)
-    except Exception:
-        db.rollback()
-        # MySQL: TIMESTAMPDIFF returns whole hours directly.
-        try:
-            avg_hours_raw = db.execute(
-                _query(
-                    func.avg(
-                        func.timestampdiff(
-                            text("HOUR"), Complaint.created_at, Complaint.resolved_at
-                        )
-                    ),
-                    extra=(Complaint.resolved_at.is_not(None),),
-                )
-            ).scalar_one()
-            if avg_hours_raw is not None:
-                avg_hours = round(float(avg_hours_raw), 2)
-        except Exception:
-            db.rollback()
-            avg_hours = None
+    dialect = db.get_bind().dialect.name
+    if dialect == "sqlite":
+        duration = (func.julianday(Complaint.resolved_at) - func.julianday(Complaint.created_at)) * 24
+    elif dialect in {"mysql", "mariadb"}:
+        duration = func.timestampdiff(text("SECOND"), Complaint.created_at, Complaint.resolved_at) / 3600.0
+    else:  # PostgreSQL
+        duration = extract("epoch", Complaint.resolved_at - Complaint.created_at) / 3600.0
+    mean = db.scalar(_query(func.avg(duration), extra=(Complaint.resolved_at.is_not(None),)))
+    avg_hours = round(float(mean), 2) if mean is not None else None
 
     oldest_unresolved: Optional[int] = None
     oldest = db.execute(

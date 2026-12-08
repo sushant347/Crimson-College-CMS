@@ -122,7 +122,7 @@ jobs:
           DB_NAME: campus_hub_db
         run: alembic check
 
-      - name: Seed and verify the demo dataset
+      - name: Verify seeded campus analytics on MySQL
         env:
           DEBUG: "True"
           SECRET_KEY: ci-secret-key-not-used-outside-continuous-integration
@@ -131,9 +131,28 @@ jobs:
           DB_USER: root
           DB_PASSWORD: ci-root-password
           DB_NAME: campus_hub_db
-        # The seeder asserts its own counts (864 attendance, 108 results) and
-        # exits non-zero if they drift, so running it is the assertion.
-        run: python scripts/seed_db.py --reset
+        run: |
+          python scripts/seed_db.py --reset
+          python - <<'PY'
+          from fastapi.testclient import TestClient
+          from app.main import app
+          from scripts.seed_db import DEMO_PASSWORD
+
+          endpoints = {
+              "system-summary": "total_users",
+              "attendance-trends?days=30&subject_points=false": "by_subject",
+              "complaint-resolution": "total",
+              "event-participation?limit=12": "by_event",
+          }
+          for email in ("admin@crimson.edu.np", "hod.bca@crimson.edu.np"):
+              with TestClient(app) as client:
+                  login = client.post("/api/auth/login", json={"email": email, "password": DEMO_PASSWORD})
+                  login.raise_for_status()
+                  for path, field in endpoints.items():
+                      response = client.get("/api/analytics/" + path)
+                      response.raise_for_status()
+                      assert response.json()[field], f"{email}: {path} returned an empty {field}"
+          PY
 
   # ── Frontend ──────────────────────────────────────────────────────────────
   frontend-build:

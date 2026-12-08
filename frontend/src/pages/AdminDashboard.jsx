@@ -41,14 +41,16 @@ import {
   PointElement,
   Tooltip,
 } from 'chart.js'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Bar, Line, Pie } from 'react-chartjs-2'
 import { errorMessage } from '../api/client'
 import { analyticsApi, reportApi } from '../api/endpoints'
 import { Alert, Card, Empty, Loader, PageHead, Stat } from '../components/Common'
+import { useAuth } from '../context/AuthContext'
+import { useAppearance } from '../context/AppearanceContext'
 import { formatDate } from '../utils/format'
 import { readBlobError, saveBlob } from '../utils/download'
-import { BRAND, SEMANTIC, sliceColours } from '../utils/palette'
+import { BRAND, SEMANTIC } from '../utils/palette'
 
 ChartJS.register(
   CategoryScale, LinearScale, BarElement, ArcElement,
@@ -134,6 +136,7 @@ const CARTESIAN_SCALES = {
    1. LINE — attendance timeseries
    ═══════════════════════════════════════════════════════════════════════════ */
 function AttendanceTrendChart({ trends }) {
+  const { accent } = useAppearance()
   if (!trends || trends.labels.length === 0) {
     return <Empty>No attendance has been recorded in this window.</Empty>
   }
@@ -145,10 +148,10 @@ function AttendanceTrendChart({ trends }) {
       {
         label: 'Present %',
         data: trends.overall.map((point) => point.present_percentage),
-        borderColor: CRIMSON,
-        backgroundColor: CRIMSON,
-        pointBackgroundColor: CRIMSON,
-        pointBorderColor: CRIMSON,
+        borderColor: accent,
+        backgroundColor: accent,
+        pointBackgroundColor: accent,
+        pointBorderColor: accent,
         borderWidth: 2,
         tension: 0,        // hard segments
         fill: false,
@@ -305,49 +308,51 @@ function EventParticipationChart({ participation }) {
 /* ═══════════════════════════════════════════════════════════════════════════
    MAIN
    ═══════════════════════════════════════════════════════════════════════════ */
+const requests = {
+  summary: (_, signal) => analyticsApi.systemSummary({ signal }),
+  trends: (days, signal) => analyticsApi.attendanceTrends({ days, subject_points: false }, { signal }),
+  complaints: (_, signal) => analyticsApi.complaintResolution({}, { signal }),
+  events: (_, signal) => analyticsApi.eventParticipation({ limit: 12 }, { signal }),
+}
+
+function usePanel(name, refresh, days) {
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState(null)
+  const key = [name, refresh, days, attempt].join('/')
+  useEffect(() => {
+    const controller = new AbortController()
+    const signal = controller.signal
+    requests[name](days, signal).then(({ data }) => {
+      if (!signal.aborted) setResult({ key, data })
+    }).catch(e => {
+      if (!signal.aborted) setResult({ key, error: errorMessage(e) })
+    })
+    return () => controller.abort()
+  }, [key, name, days])
+  return { ...(result?.key === key ? result : { pending: true }), retry: () => setAttempt(n => n + 1) }
+}
+
+function PanelState({ panel, label, children }) {
+  if (panel.pending) return <Loader label={`Loading ${label}…`} />
+  if (panel.error) return <div role="alert" className="p-2">{label}: {panel.error} <button type="button" className="btn btn-ghost" onClick={panel.retry}>Retry {label}</button></div>
+  return children
+}
+
 export default function AdminDashboard() {
-  const [summary, setSummary] = useState(null)
-  const [trends, setTrends] = useState(null)
-  const [resolution, setResolution] = useState(null)
-  const [participation, setParticipation] = useState(null)
+  const { role } = useAuth()
   const [windowDays, setWindowDays] = useState(30)
-  const [loading, setLoading] = useState(true)
+  const [refresh, setRefresh] = useState(0)
   const [error, setError] = useState('')
   const [downloading, setDownloading] = useState(false)
   const [ok, setOk] = useState('')
-  const [partialErrors, setPartialErrors] = useState([])
-  const [refreshing, setRefreshing] = useState(false)
-
-  const load = useCallback(async () => {
-    setLoading(true)
-    try {
-      const results = await Promise.allSettled([
-        analyticsApi.systemSummary(),
-        analyticsApi.attendanceTrends({ days: windowDays }),
-        analyticsApi.complaintResolution(),
-        analyticsApi.eventParticipation({ limit: 12 }),
-      ])
-      const [summaryRes, trendRes, complaintRes, eventRes] = results
-      const failed = results.filter((result) => result.status === 'rejected')
-
-      setSummary(summaryRes.status === 'fulfilled' ? summaryRes.value.data : null)
-      setTrends(trendRes.status === 'fulfilled' ? trendRes.value.data : null)
-      setResolution(complaintRes.status === 'fulfilled' ? complaintRes.value.data : null)
-      setParticipation(eventRes.status === 'fulfilled' ? eventRes.value.data : null)
-      setPartialErrors(failed.map((result) => errorMessage(result.reason)))
-      setError(failed.length === results.length ? 'Analytics could not be loaded. Please try again.' : '')
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [windowDays])
-
-  const refresh = () => {
-    setRefreshing(true)
-    load()
-  }
-
-  useEffect(() => { load() }, [load])
+  const summaryPanel = usePanel('summary', refresh)
+  const trendPanel = usePanel('trends', refresh, windowDays)
+  const complaintPanel = usePanel('complaints', refresh)
+  const eventPanel = usePanel('events', refresh)
+  const { data: summary } = summaryPanel
+  const { data: trends } = trendPanel
+  const { data: resolution } = complaintPanel
+  const { data: participation } = eventPanel
 
   /**
    * Download the system-summary PDF.
@@ -371,7 +376,7 @@ export default function AdminDashboard() {
     }
   }
 
-  if (loading) return <Loader label="Aggregating campus data…" />
+
 
   return (
     <>
@@ -381,6 +386,7 @@ export default function AdminDashboard() {
         actions={
           <>
             <select
+              aria-label="Attendance date range"
               className="form-select"
               style={{ width: 150 }}
               value={windowDays}
@@ -389,36 +395,31 @@ export default function AdminDashboard() {
               <option value={7}>Last 7 days</option>
               <option value={30}>Last 30 days</option>
               <option value={90}>Last 90 days</option>
+              <option value={365}>Last year</option>
             </select>
             <button
               type="button"
               className="btn btn-ghost"
-              disabled={refreshing || loading}
-              onClick={refresh}
+              onClick={() => setRefresh(n => n + 1)}
             >
-              {refreshing ? 'Refreshing…' : 'Refresh data'}
+              Refresh data
             </button>
-            <button
+            {role === 'Admin' && <button
               type="button"
               className="btn btn-crimson"
               disabled={downloading}
               onClick={downloadReport}
             >
               {downloading ? 'Generating…' : 'Download System Report (PDF)'}
-            </button>
+            </button>}
           </>
         }
       />
 
       <Alert onClose={() => setError('')}>{error}</Alert>
-      <Alert onClose={() => setPartialErrors([])}>
-        {partialErrors.length > 0 && !error
-          ? `Some analytics panels could not be loaded: ${partialErrors.join(' ')}`
-          : ''}
-      </Alert>
       <Alert kind="ok" onClose={() => setOk('')}>{ok}</Alert>
 
-      {summary && (
+      <PanelState panel={summaryPanel} label="campus summary">{summary && (
         <div className="row g-3 mb-3">
           <div className="col-6 col-lg-3">
             <Stat
@@ -443,17 +444,17 @@ export default function AdminDashboard() {
           </div>
           <div className="col-6 col-lg-3">
             <Stat
-              label="Event turnout"
+              label={role === 'Faculty' ? 'Department subjects' : 'Event turnout'}
               value={
-                summary.total_registrations
+                role === 'Faculty' ? summary.total_subjects : summary.total_registrations
                   ? `${Math.round((summary.total_checked_in / summary.total_registrations) * 100)}%`
                   : '—'
               }
-              note={`${summary.total_checked_in} of ${summary.total_registrations} attended`}
+              note={role === 'Faculty' ? `${summary.total_assignments} assignments` : `${summary.total_checked_in} of ${summary.total_registrations} attended`}
             />
           </div>
         </div>
-      )}
+      )}</PanelState>
 
       {/* ── 1. Attendance timeseries ──────────────────────────────────────── */}
       <Card
@@ -467,7 +468,7 @@ export default function AdminDashboard() {
           )
         }
       >
-        <AttendanceTrendChart trends={trends} />
+        <PanelState panel={trendPanel} label="attendance"><AttendanceTrendChart trends={trends} /></PanelState>
       </Card>
 
       <div className="row g-3 mb-3">
@@ -481,7 +482,7 @@ export default function AdminDashboard() {
               )
             }
           >
-            <ComplaintStatusChart resolution={resolution} />
+            <PanelState panel={complaintPanel} label="complaints"><ComplaintStatusChart resolution={resolution} /></PanelState>
             {resolution && (
               <div className="small-muted mt-2">
                 {resolution.avg_resolution_hours !== null &&
@@ -500,7 +501,7 @@ export default function AdminDashboard() {
         {/* ── 3. Event participation ──────────────────────────────────────── */}
         <div className="col-lg-6">
           <Card
-            title="Event participation"
+            title="Campus event participation"
             actions={
               participation && (
                 <span className="small-muted">
@@ -509,7 +510,7 @@ export default function AdminDashboard() {
               )
             }
           >
-            <EventParticipationChart participation={participation} />
+            <PanelState panel={eventPanel} label="event turnout"><EventParticipationChart participation={participation} /></PanelState>
             {participation && (
               <div className="small-muted mt-2">
                 {participation.total_registrations} registrations across{' '}
@@ -525,7 +526,7 @@ export default function AdminDashboard() {
       <div className="row g-3">
         <div className="col-lg-6">
           <Card title="Attendance by subject">
-            {!trends || trends.by_subject.length === 0 ? (
+            {!trends ? <p className="small-muted">{trendPanel.pending ? 'Loading subject totals…' : 'Subject totals unavailable. Retry attendance above.'}</p> : trends.by_subject.length === 0 ? (
               <Empty>No subject-level data in this window.</Empty>
             ) : (
               <div className="table-wrap">
@@ -569,7 +570,7 @@ export default function AdminDashboard() {
 
         <div className="col-lg-6">
           <Card title="Event turnout detail">
-            {!participation || participation.by_event.length === 0 ? (
+            {!participation ? <p className="small-muted">{eventPanel.pending ? 'Loading event totals…' : 'Event totals unavailable. Retry event turnout above.'}</p> : participation.by_event.length === 0 ? (
               <Empty>No events recorded.</Empty>
             ) : (
               <div className="table-wrap">

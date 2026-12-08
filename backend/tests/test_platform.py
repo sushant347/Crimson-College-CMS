@@ -182,6 +182,16 @@ class TestAnalytics:
         assert body["present_percentage"] == 60.0
         assert len(body["labels"]) == 2
 
+    def test_dashboard_subject_totals_match_full_series_for_admin_and_faculty(self, client, users, campus):
+        for role in ("admin", "faculty"):
+            path = "/api/analytics/attendance-trends"
+            full = client.get(path, headers=users[role]).json()
+            compact = client.get(path + "?subject_points=false", headers=users[role]).json()
+            assert full["by_subject"] and full["by_subject"][0]["points"]
+            for row in full["by_subject"]:
+                row["points"] = []
+            assert compact == full
+
     def test_subject_series_are_padded_to_the_shared_axis(self, client, users, campus, subject):
         """A shorter series would silently misalign the chart."""
         body = client.get("/api/analytics/attendance-trends?days=30",
