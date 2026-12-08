@@ -47,6 +47,7 @@ from typing import List, Optional
 
 from sqlalchemy import (
     Boolean,
+    JSON,
     Date,
     DateTime,
     Enum as SAEnum,
@@ -873,3 +874,32 @@ class AuditLog(Base):
 
     def __repr__(self) -> str:  # pragma: no cover
         return f"<AuditLog id={self.log_id} action={self.action!r} entity={self.entity!r}>"
+
+class CmsRevision(Base):
+    """Immutable snapshots. Explicit consecutive keys serialize competing edits."""
+    __tablename__ = "cms_revisions"
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    state: Mapped[str] = mapped_column(String(12), index=True)
+    document: Mapped[dict] = mapped_column(JSON)
+    actor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.user_id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(default=_clock_now)
+
+
+class AutomationJob(Base):
+    """Durable actions captured alongside the campus event that scheduled them."""
+    __tablename__ = "automation_jobs"
+    __table_args__ = (
+        UniqueConstraint("event", "entity_id", "rule_name", name="uq_cms_event_rule"),
+        UniqueConstraint("minute", "slot", name="uq_cms_minute_slot"),
+    )
+    id: Mapped[int] = mapped_column(primary_key=True)
+    revision_id: Mapped[int] = mapped_column(ForeignKey("cms_revisions.id"))
+    event: Mapped[str] = mapped_column(String(40))
+    entity_id: Mapped[int]
+    rule_name: Mapped[str] = mapped_column(String(80))
+    action: Mapped[str] = mapped_column(String(24))
+    message: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    minute: Mapped[Optional[datetime]]
+    slot: Mapped[Optional[int]]
+    created_at: Mapped[datetime] = mapped_column(default=_clock_now)
