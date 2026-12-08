@@ -210,6 +210,8 @@ def auth_header(client) -> Callable:
         assert response.status_code == 200, (
             f"login failed for {email}: {response.status_code} {response.text}"
         )
+        # This fixture hands out bearer identities. Keep the shared client anonymous.
+        client.cookies.clear()
         return {"Authorization": f"Bearer {response.json()['access_token']}"}
     return _auth
 

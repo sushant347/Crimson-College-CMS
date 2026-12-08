@@ -139,7 +139,7 @@ def resolve_action(method: str, path: str) -> str:
 
 def actor_from_request(request: Request) -> Optional[int]:
     """
-    Identify the caller from the Authorization header.
+    Identify the caller from a signed bearer token or browser session cookie.
 
     The JWT is decoded rather than looked up: the signature is verified locally,
     so this costs no database round trip on the request path. An unsigned,
@@ -147,9 +147,10 @@ def actor_from_request(request: Request) -> Optional[int]:
     itself worth recording.
     """
     header = request.headers.get("Authorization", "")
-    if not header.lower().startswith("bearer "):
+    token = header[7:].strip() if header.lower().startswith("bearer ") else request.cookies.get("csh_access")
+    if not token:
         return None
-    payload = decode_token(header.split(" ", 1)[1].strip())
+    payload = decode_token(token)
     if not payload:
         return None
     try:
