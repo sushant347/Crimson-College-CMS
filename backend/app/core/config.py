@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     SMTP_PASSWORD: str = ""
     SMTP_FROM: str = "Campus Service Hub <no-reply@campushub.local>"
     EMAIL_ENABLED: bool = False
+    CMS_REQUIRE_PEER_APPROVAL: bool = False
     CMS_WEBHOOK_URL: str | None = None
 
     @field_validator("CMS_WEBHOOK_URL")

@@ -99,3 +99,22 @@ def test_invalid_draft_leaves_workspace_intact(client, users, node):
     admin = users["admin"]
     assert save(client, admin, {"navigation": [node], "rules": [], "flags": {}}).status_code == 422
     assert client.get(BASE + "/workspace", headers=admin).json()["version"] == 0
+
+
+def test_peer_approval_applies_to_publication_and_restore(client, users, register, auth_header, monkeypatch):
+    from app.core.config import settings
+    monkeypatch.setattr(settings, "CMS_REQUIRE_PEER_APPROVAL", True)
+    author = users["admin"]
+    register("peer@test.np", "Admin")
+    peer = auth_header("peer@test.np")
+    doc = client.get(BASE + "/workspace", headers=author).json()["document"]
+    doc["flags"]["library"] = True
+    assert save(client, author, doc).status_code == 200
+    assert publish(client, author, 1).status_code == 403
+    assert publish(client, peer, 1).status_code == 200
+    proposed = client.post(BASE + "/rollback/0", headers=peer, json={"expected_version": 2})
+    assert proposed.json()["state"] == "draft"
+    workspace = client.get(BASE + "/workspace", headers=peer).json()
+    assert workspace["live"] == 2 and workspace["own_draft"]
+    assert publish(client, peer, 3).status_code == 403
+    assert publish(client, author, 3).status_code == 200

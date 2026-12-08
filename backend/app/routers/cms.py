@@ -42,6 +42,9 @@ def workspace(db: Session = Depends(get_db), user=Depends(admin)):
     return {"version": head.id if head else 0, "live": live.id if live else 0,
             "document": head.document if head else DEFAULTS, "history": [describe(row) for row in history],
             "routes": sorted(ROUTES), "categories": [c.value for c in ComplaintCategory],
+            "peer_approval": settings.CMS_REQUIRE_PEER_APPROVAL,
+            "own_draft": bool(head and head.state == "draft" and user.user_id == head.actor_id),
+            "live_document": live.document if live else DEFAULTS,
             "webhook_available": bool(settings.CMS_WEBHOOK_URL)}
 
 
@@ -85,6 +88,8 @@ def publish(payload: Version, request: Request, db: Session = Depends(get_db), u
     head = require_version(db, payload.expected_version)
     if not head or head.state != "draft":
         raise HTTPException(409, "Save a draft before publishing.")
+    if settings.CMS_REQUIRE_PEER_APPROVAL and user.user_id == head.actor_id:
+        raise HTTPException(403, "A different administrator must publish this draft.")
     check_actions(head.document)
     return append(db, request, user, head.id, "published", head.document, f"Published draft {head.id}")
 
@@ -97,6 +102,8 @@ def rollback(version: int, payload: Version, request: Request, db: Session = Dep
         raise HTTPException(404, "Published version not found.")
     document = target.document if target else DEFAULTS
     check_actions(document)
+    if settings.CMS_REQUIRE_PEER_APPROVAL:
+        return append(db, request, user, payload.expected_version, "draft", document, f"Proposed restore of version {version}")
     return append(db, request, user, payload.expected_version, "published", document, f"Restored version {version}")
 
 
